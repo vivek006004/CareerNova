@@ -1,4 +1,9 @@
-"""SQLite database setup and seed loading."""
+"""Database setup and seed loading.
+
+Uses PostgreSQL when the DATABASE_URL environment variable is set.
+Otherwise it uses a local SQLite file at data/careernova.db.
+Change the SQLite file path with CN_DB_PATH.
+"""
 import json
 import os
 import sqlite3
@@ -7,21 +12,40 @@ from pathlib import Path
 from . import security
 from .seed_data import APTITUDE_QUESTIONS, INTERVIEW_QUESTIONS, JOBS, ROLES
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "careernova.db"
+BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = Path(os.environ.get("CN_DB_PATH") or BASE_DIR / "data" / "careernova.db")
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
 
+try:
+    import psycopg
+except ImportError:  # psycopg is only needed for PostgreSQL
+    psycopg = None
+
+# Errors the routes turn into "already registered".
+IntegrityError = (sqlite3.IntegrityError,)
+if psycopg is not None:
+    IntegrityError = (sqlite3.IntegrityError, psycopg.errors.IntegrityError)
+
+# Tables that have an auto number "id" column.
+TABLES_WITH_ID = {
+    "users", "resumes", "resume_analysis", "interview_results",
+    "aptitude_results", "recommendations", "learning_progress",
+}
+
+# __PK__ and __TS__ differ between SQLite and PostgreSQL.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'student',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at __TS__
 );
 CREATE TABLE IF NOT EXISTS tokens (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS student_profile (
@@ -31,19 +55,19 @@ CREATE TABLE IF NOT EXISTS student_profile (
     skills TEXT DEFAULT '{}',
     interests TEXT DEFAULT '',
     target_role TEXT DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS resumes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     user_id INTEGER NOT NULL,
     title TEXT NOT NULL,
     content TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS resume_analysis (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     user_id INTEGER NOT NULL,
     resume_id INTEGER,
     target_role TEXT NOT NULL,
@@ -51,27 +75,27 @@ CREATE TABLE IF NOT EXISTS resume_analysis (
     found_skills TEXT NOT NULL,
     missing_skills TEXT NOT NULL,
     suggestions TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS interview_questions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     role TEXT NOT NULL,
     question TEXT NOT NULL,
     expected_keywords TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS interview_results (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     user_id INTEGER NOT NULL,
     question_id INTEGER NOT NULL,
     answer TEXT NOT NULL,
     score REAL NOT NULL,
     feedback TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS aptitude_questions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     category TEXT NOT NULL,
     question TEXT NOT NULL,
     options TEXT NOT NULL,
@@ -79,16 +103,16 @@ CREATE TABLE IF NOT EXISTS aptitude_questions (
     topic TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS aptitude_results (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     user_id INTEGER NOT NULL,
     score INTEGER NOT NULL,
     total INTEGER NOT NULL,
     weak_topics TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS jobs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     title TEXT NOT NULL,
     company TEXT NOT NULL,
     location TEXT NOT NULL,
@@ -97,26 +121,151 @@ CREATE TABLE IF NOT EXISTS jobs (
     skills TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS recommendations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     user_id INTEGER NOT NULL,
     job_id INTEGER NOT NULL,
     score REAL NOT NULL,
     reason TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS learning_progress (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id __PK__,
     user_id INTEGER NOT NULL,
     activity TEXT NOT NULL,
     detail TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 """
 
 
+def schema_sql(backend="sqlite"):
+    """The table definitions for the chosen backend."""
+    if backend == "postgres":
+        pk = "INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"
+        ts = "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP"
+    else:
+        pk = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        ts = "TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP"
+    return SCHEMA.replace("__PK__", pk).replace("__TS__", ts)
+
+
+def using_postgres():
+    return DATABASE_URL.startswith(("postgres://", "postgresql://"))
+
+
+# ---------- rows and cursors ----------
+
+class Row:
+    """A result row that you can read by number (row[0]) or by name (row["id"])."""
+
+    def __init__(self, values, names):
+        self._values = tuple(values)
+        self._names = list(names)
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return self._values[key]
+        return self._values[self._names.index(key)]
+
+    def keys(self):
+        return list(self._names)
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def __repr__(self):
+        return f"Row({dict(zip(self._names, self._values))})"
+
+
+class PostgresCursor:
+    """Makes a psycopg cursor look like the SQLite one the routes expect."""
+
+    def __init__(self, raw):
+        self._raw = raw
+        self.lastrowid = None
+
+    def _wrap(self, row):
+        if row is None:
+            return None
+        names = [column.name for column in self._raw.description or []]
+        return Row(row, names)
+
+    def fetchone(self):
+        return self._wrap(self._raw.fetchone())
+
+    def fetchall(self):
+        return [self._wrap(row) for row in self._raw.fetchall()]
+
+
+class PostgresConn:
+    """Small adapter: SQLite style "?" placeholders and lastrowid on PostgreSQL."""
+
+    backend = "postgres"
+
+    def __init__(self):
+        if psycopg is None:
+            raise RuntimeError("psycopg is not installed. Run: python -m pip install 'psycopg[binary]'")
+        self._conn = psycopg.connect(DATABASE_URL)
+
+    def _run(self, sql, args=None):
+        return self._conn.execute(sql.replace("?", "%s"), args or None)
+
+    @staticmethod
+    def _insert_table(sql):
+        words = sql.strip().split()
+        if len(words) < 3 or words[0].upper() != "INSERT":
+            return None
+        table = words[2].strip('"')
+        if table.upper() == "INTO":
+            table = words[3].strip('"')
+        return table.lower()
+
+    def execute(self, sql, args=()):
+        text = sql.strip()
+        table = self._insert_table(text)
+        wants_id = table in TABLES_WITH_ID and "RETURNING" not in text.upper()
+        if wants_id:
+            text = text.rstrip().rstrip(";") + " RETURNING id"
+        cursor = PostgresCursor(self._run(text, args))
+        if wants_id:
+            row = cursor._raw.fetchone()
+            cursor.lastrowid = row[0] if row else None
+        return cursor
+
+    def executemany(self, sql, seq):
+        with self._conn.cursor() as cur:
+            cur.executemany(sql.replace("?", "%s"), seq)
+        return cur
+
+    def executescript(self, sql):
+        self._run(sql)
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            self._conn.commit()
+        else:
+            self._conn.rollback()
+
+
+# ---------- connection and setup ----------
+
 def get_conn():
+    if using_postgres():
+        return PostgresConn()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -126,13 +275,17 @@ def get_conn():
 
 def init_db():
     with get_conn() as conn:
-        conn.executescript(SCHEMA)
+        conn.executescript(schema_sql("postgres" if using_postgres() else "sqlite"))
         _seed(conn)
         _ensure_admin(conn)
 
 
+def _count(conn, table):
+    return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
 def _seed(conn):
-    if conn.execute("SELECT COUNT(*) FROM interview_questions").fetchone()[0] == 0:
+    if _count(conn, "interview_questions") == 0:
         rows = []
         for role, questions in INTERVIEW_QUESTIONS.items():
             for question, keywords in questions:
@@ -140,7 +293,7 @@ def _seed(conn):
         conn.executemany(
             "INSERT INTO interview_questions (role, question, expected_keywords) VALUES (?, ?, ?)", rows
         )
-    if conn.execute("SELECT COUNT(*) FROM aptitude_questions").fetchone()[0] == 0:
+    if _count(conn, "aptitude_questions") == 0:
         rows = [
             (category, question, json.dumps(options), answer, topic)
             for category, question, options, answer, topic in APTITUDE_QUESTIONS
@@ -149,7 +302,7 @@ def _seed(conn):
             "INSERT INTO aptitude_questions (category, question, options, answer_index, topic) VALUES (?, ?, ?, ?, ?)",
             rows,
         )
-    if conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0:
+    if _count(conn, "jobs") == 0:
         conn.executemany(
             "INSERT INTO jobs (title, company, location, experience_months, description, skills) VALUES (?, ?, ?, ?, ?, ?)",
             [(t, c, l, e, d, json.dumps(s)) for t, c, l, e, d, s in JOBS],

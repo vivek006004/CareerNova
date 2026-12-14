@@ -1,7 +1,6 @@
 """CareerNova AI backend: FastAPI app with auth and the five modules."""
 import io
 import json
-import sqlite3
 from datetime import datetime
 from pathlib import Path
 
@@ -31,7 +30,7 @@ def get_db():
         conn.close()
 
 
-def current_user(authorization: str = Header(default=""), conn: sqlite3.Connection = Depends(get_db)):
+def current_user(authorization: str = Header(default=""), conn=Depends(get_db)):
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, "Please log in.")
     token = authorization.split(" ", 1)[1].strip()
@@ -113,13 +112,13 @@ class SkillGapIn(BaseModel):
 # ---------- auth ----------
 
 @app.post("/api/register")
-def register(payload: RegisterIn, conn: sqlite3.Connection = Depends(get_db)):
+def register(payload: RegisterIn, conn=Depends(get_db)):
     try:
         cur = conn.execute(
             "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
             (payload.name, payload.email.lower(), security.hash_password(payload.password)),
         )
-    except sqlite3.IntegrityError:
+    except db.IntegrityError:
         raise HTTPException(400, "This email is already registered.")
     user_id = cur.lastrowid
     conn.execute("INSERT INTO student_profile (user_id) VALUES (?)", (user_id,))
@@ -130,7 +129,7 @@ def register(payload: RegisterIn, conn: sqlite3.Connection = Depends(get_db)):
 
 
 @app.post("/api/login")
-def login(payload: LoginIn, conn: sqlite3.Connection = Depends(get_db)):
+def login(payload: LoginIn, conn=Depends(get_db)):
     row = conn.execute("SELECT * FROM users WHERE email = ?", (payload.email.lower(),)).fetchone()
     if row is None or not security.verify_password(payload.password, row["password_hash"]):
         raise HTTPException(401, "Wrong email or password.")
@@ -141,7 +140,7 @@ def login(payload: LoginIn, conn: sqlite3.Connection = Depends(get_db)):
 
 
 @app.post("/api/logout")
-def logout(authorization: str = Header(default=""), conn: sqlite3.Connection = Depends(get_db)):
+def logout(authorization: str = Header(default=""), conn=Depends(get_db)):
     token = authorization.replace("Bearer ", "").strip()
     conn.execute("DELETE FROM tokens WHERE token = ?", (token,))
     conn.commit()
@@ -161,7 +160,7 @@ def roles():
 
 
 @app.get("/api/profile")
-def get_profile(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def get_profile(user=Depends(current_user), conn=Depends(get_db)):
     row = conn.execute("SELECT * FROM student_profile WHERE user_id = ?", (user["id"],)).fetchone()
     if row is None:
         return {"education": "", "branch": "", "skills": {}, "interests": "", "target_role": ""}
@@ -173,7 +172,7 @@ def get_profile(user=Depends(current_user), conn: sqlite3.Connection = Depends(g
 
 
 @app.put("/api/profile")
-def save_profile(payload: ProfileIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def save_profile(payload: ProfileIn, user=Depends(current_user), conn=Depends(get_db)):
     conn.execute(
         """INSERT INTO student_profile (user_id, education, branch, skills, interests, target_role, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -191,7 +190,7 @@ def save_profile(payload: ProfileIn, user=Depends(current_user), conn: sqlite3.C
 # ---------- resume builder ----------
 
 @app.post("/api/resume")
-def create_resume(payload: ResumeIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def create_resume(payload: ResumeIn, user=Depends(current_user), conn=Depends(get_db)):
     data = payload.model_dump()
     title = data.pop("title")
     cur = conn.execute(
@@ -204,7 +203,7 @@ def create_resume(payload: ResumeIn, user=Depends(current_user), conn: sqlite3.C
 
 
 @app.get("/api/resumes")
-def list_resumes(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def list_resumes(user=Depends(current_user), conn=Depends(get_db)):
     rows = conn.execute(
         "SELECT id, title, created_at FROM resumes WHERE user_id = ? ORDER BY id DESC", (user["id"],)
     ).fetchall()
@@ -212,7 +211,7 @@ def list_resumes(user=Depends(current_user), conn: sqlite3.Connection = Depends(
 
 
 @app.get("/api/resume/{resume_id}/pdf")
-def resume_pdf(resume_id: int, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def resume_pdf(resume_id: int, user=Depends(current_user), conn=Depends(get_db)):
     row = conn.execute(
         "SELECT * FROM resumes WHERE id = ? AND user_id = ?", (resume_id, user["id"])
     ).fetchone()
@@ -228,7 +227,7 @@ def resume_pdf(resume_id: int, user=Depends(current_user), conn: sqlite3.Connect
 # ---------- resume analysis ----------
 
 @app.post("/api/analyse")
-def analyse(payload: AnalyseIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def analyse(payload: AnalyseIn, user=Depends(current_user), conn=Depends(get_db)):
     text = payload.text
     if not text.strip() and payload.resume_id:
         row = conn.execute(
@@ -276,7 +275,7 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
 # ---------- interview ----------
 
 @app.get("/api/interview/questions")
-def interview_questions(role: str = "", user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def interview_questions(role: str = "", user=Depends(current_user), conn=Depends(get_db)):
     rows = conn.execute(
         "SELECT id, role, question FROM interview_questions WHERE role IN (?, 'General') "
         "ORDER BY (role = ?) DESC, role, id",
@@ -286,7 +285,7 @@ def interview_questions(role: str = "", user=Depends(current_user), conn: sqlite
 
 
 @app.post("/api/interview/answer")
-def interview_answer(payload: AnswerIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def interview_answer(payload: AnswerIn, user=Depends(current_user), conn=Depends(get_db)):
     row = conn.execute("SELECT * FROM interview_questions WHERE id = ?", (payload.question_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "Question not found.")
@@ -303,7 +302,7 @@ def interview_answer(payload: AnswerIn, user=Depends(current_user), conn: sqlite
 
 
 @app.get("/api/interview/history")
-def interview_history(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def interview_history(user=Depends(current_user), conn=Depends(get_db)):
     rows = conn.execute(
         """SELECT ir.score, ir.feedback, ir.created_at, iq.question, iq.role
            FROM interview_results ir JOIN interview_questions iq ON iq.id = ir.question_id
@@ -315,7 +314,7 @@ def interview_history(user=Depends(current_user), conn: sqlite3.Connection = Dep
 # ---------- aptitude ----------
 
 @app.get("/api/aptitude/questions")
-def aptitude_questions(category: str = "", user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def aptitude_questions(category: str = "", user=Depends(current_user), conn=Depends(get_db)):
     if category:
         rows = conn.execute(
             "SELECT id, category, question, options, topic FROM aptitude_questions WHERE category = ? ORDER BY id",
@@ -329,7 +328,7 @@ def aptitude_questions(category: str = "", user=Depends(current_user), conn: sql
 
 
 @app.post("/api/aptitude/submit")
-def aptitude_submit(payload: TestIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def aptitude_submit(payload: TestIn, user=Depends(current_user), conn=Depends(get_db)):
     rows = conn.execute("SELECT * FROM aptitude_questions").fetchall()
     answers = {int(k): v for k, v in payload.answers.items()}
     result = aptitude.score_test(rows, answers)
@@ -345,7 +344,7 @@ def aptitude_submit(payload: TestIn, user=Depends(current_user), conn: sqlite3.C
 
 
 @app.get("/api/aptitude/history")
-def aptitude_history(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def aptitude_history(user=Depends(current_user), conn=Depends(get_db)):
     rows = conn.execute(
         "SELECT score, total, weak_topics, created_at FROM aptitude_results WHERE user_id = ? ORDER BY id DESC LIMIT 10",
         (user["id"],),
@@ -356,7 +355,7 @@ def aptitude_history(user=Depends(current_user), conn: sqlite3.Connection = Depe
 # ---------- jobs ----------
 
 @app.get("/api/jobs/recommend")
-def recommend_jobs(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def recommend_jobs(user=Depends(current_user), conn=Depends(get_db)):
     profile = conn.execute("SELECT * FROM student_profile WHERE user_id = ?", (user["id"],)).fetchone()
     if profile is None:
         raise HTTPException(400, "Complete your profile first.")
@@ -376,7 +375,7 @@ def recommend_jobs(user=Depends(current_user), conn: sqlite3.Connection = Depend
 # ---------- skill gap ----------
 
 @app.post("/api/skillgap")
-def skill_gap(payload: SkillGapIn, user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def skill_gap(payload: SkillGapIn, user=Depends(current_user), conn=Depends(get_db)):
     profile = conn.execute("SELECT * FROM student_profile WHERE user_id = ?", (user["id"],)).fetchone()
     if profile is None:
         raise HTTPException(400, "Complete your profile first.")
@@ -393,7 +392,7 @@ def skill_gap(payload: SkillGapIn, user=Depends(current_user), conn: sqlite3.Con
 # ---------- dashboard ----------
 
 @app.get("/api/dashboard")
-def dashboard(user=Depends(current_user), conn: sqlite3.Connection = Depends(get_db)):
+def dashboard(user=Depends(current_user), conn=Depends(get_db)):
     uid = user["id"]
     analyses = conn.execute(
         "SELECT COUNT(*) c, COALESCE(AVG(score), 0) avg FROM resume_analysis WHERE user_id = ?", (uid,)
@@ -423,7 +422,7 @@ def dashboard(user=Depends(current_user), conn: sqlite3.Connection = Depends(get
 # ---------- admin ----------
 
 @app.get("/api/admin/stats")
-def admin_stats(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+def admin_stats(admin=Depends(admin_user), conn=Depends(get_db)):
     one = lambda sql, args=(): conn.execute(sql, args).fetchone()
 
     def scalar(sql, args=()):
@@ -471,7 +470,7 @@ def admin_stats(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(ge
 
 
 @app.get("/api/admin/students")
-def admin_students(admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+def admin_students(admin=Depends(admin_user), conn=Depends(get_db)):
     rows = conn.execute(
         """SELECT u.id, u.name, u.email, u.role, u.created_at,
                   COALESCE(sp.target_role, '') target_role,
@@ -488,7 +487,7 @@ def admin_students(admin=Depends(admin_user), conn: sqlite3.Connection = Depends
 
 
 @app.delete("/api/admin/students/{student_id}")
-def admin_delete_student(student_id: int, admin=Depends(admin_user), conn: sqlite3.Connection = Depends(get_db)):
+def admin_delete_student(student_id: int, admin=Depends(admin_user), conn=Depends(get_db)):
     row = conn.execute("SELECT id, role, email FROM users WHERE id = ?", (student_id,)).fetchone()
     if row is None:
         raise HTTPException(404, "User not found.")
