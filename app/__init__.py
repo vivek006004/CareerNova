@@ -1,0 +1,1 @@
+"""CareerNova AI application package."""

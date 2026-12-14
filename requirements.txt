@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+scikit-learn
+reportlab
+pypdf
+python-multipart
+email-validator

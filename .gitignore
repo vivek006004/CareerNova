@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local database with real user data
+data/
+*.db
+*.sqlite3
+
+# Tool and app state
+.freebuff/
+.kivy/
+*.log
+
+# Kivy / Android build output
+mobile/bin/
+mobile/.buildozer/
+.pytest_cache/
