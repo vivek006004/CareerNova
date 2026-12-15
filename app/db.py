@@ -108,7 +108,9 @@ CREATE TABLE IF NOT EXISTS aptitude_questions (
     question TEXT NOT NULL,
     options TEXT NOT NULL,
     answer_index INTEGER NOT NULL,
-    topic TEXT NOT NULL
+    topic TEXT NOT NULL,
+    difficulty TEXT NOT NULL DEFAULT 'easy',
+    set_no INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS aptitude_results (
     id __PK__,
@@ -285,6 +287,7 @@ def init_db():
     with get_conn() as conn:
         conn.executescript(schema_sql("postgres" if using_postgres() else "sqlite"))
         _seed(conn)
+        _sync_aptitude(conn)
         _ensure_admin(conn)
 
 
@@ -303,11 +306,12 @@ def _seed(conn):
         )
     if _count(conn, "aptitude_questions") == 0:
         rows = [
-            (category, question, json.dumps(options), answer, topic)
-            for category, question, options, answer, topic in APTITUDE_QUESTIONS
+            (category, question, json.dumps(options), answer, topic, difficulty, set_no)
+            for category, question, options, answer, topic, difficulty, set_no in APTITUDE_QUESTIONS
         ]
         conn.executemany(
-            "INSERT INTO aptitude_questions (category, question, options, answer_index, topic) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO aptitude_questions (category, question, options, answer_index, topic, difficulty, set_no) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
     if _count(conn, "jobs") == 0:
@@ -315,6 +319,47 @@ def _seed(conn):
             "INSERT INTO jobs (title, company, location, experience_months, description, skills) VALUES (?, ?, ?, ?, ?, ?)",
             [(t, c, l, e, d, json.dumps(s)) for t, c, l, e, d, s in JOBS],
         )
+
+
+def _table_columns(conn, table):
+    """Names of the columns in a table, for SQLite and PostgreSQL."""
+    if getattr(conn, "backend", "sqlite") == "postgres":
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?", (table,)
+        ).fetchall()
+        return {row[0] for row in rows}
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _sync_aptitude(conn):
+    """Update the question bank on old and new databases."""
+    columns = _table_columns(conn, "aptitude_questions")
+    if "difficulty" not in columns:
+        conn.execute("ALTER TABLE aptitude_questions ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'easy'")
+    if "set_no" not in columns:
+        conn.execute("ALTER TABLE aptitude_questions ADD COLUMN set_no INTEGER NOT NULL DEFAULT 1")
+    existing = {
+        (row["question"], row["options"]): row["id"]
+        for row in conn.execute("SELECT id, question, options FROM aptitude_questions").fetchall()
+    }
+    for category, question, options, answer, topic, difficulty, set_no in APTITUDE_QUESTIONS:
+        key = (question, json.dumps(options))
+        if key in existing:
+            conn.execute(
+                "UPDATE aptitude_questions SET category=?, answer_index=?, topic=?, "
+                "difficulty=?, set_no=? WHERE id=?",
+                (category, answer, topic, difficulty, set_no, existing[key]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO aptitude_questions (category, question, options, answer_index, topic, difficulty, set_no) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (category, question, json.dumps(options), answer, topic, difficulty, set_no),
+            )
+    # Remove old questions that are no longer in the bank.
+    texts = [item[1] for item in APTITUDE_QUESTIONS]
+    marks = ",".join("?" for _ in texts)
+    conn.execute(f"DELETE FROM aptitude_questions WHERE question NOT IN ({marks})", tuple(texts))
 
 
 def _ensure_admin(conn):

@@ -395,32 +395,60 @@ def interview_history(user=Depends(current_user), conn=Depends(get_db)):
 
 # ---------- aptitude ----------
 
+DIFFICULTY_ORDER = ("easy", "medium", "hard")
+
+
 @app.get("/api/aptitude/questions")
-def aptitude_questions(category: str = "", user=Depends(current_user), conn=Depends(get_db)):
+def aptitude_questions(category: str = "", difficulty: str = "", set_no: int | None = None,
+                       user=Depends(current_user), conn=Depends(get_db)):
+    sql = "SELECT id, category, question, options, topic, difficulty, set_no FROM aptitude_questions"
+    where, args = [], []
     if category:
-        rows = conn.execute(
-            "SELECT id, category, question, options, topic FROM aptitude_questions WHERE category = ? ORDER BY id",
-            (category,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT id, category, question, options, topic FROM aptitude_questions ORDER BY id"
-        ).fetchall()
-    return {"questions": [{**dict(r), "options": json.loads(r["options"])} for r in rows]}
+        where.append("category = ?")
+        args.append(category)
+    if difficulty:
+        where.append("difficulty = ?")
+        args.append(difficulty.lower())
+    if set_no is not None:
+        where.append("set_no = ?")
+        args.append(set_no)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY difficulty, set_no, id"
+    rows = conn.execute(sql, tuple(args)).fetchall()
+
+    sets: dict[str, list[int]] = {}
+    for row in conn.execute(
+        "SELECT DISTINCT difficulty, set_no FROM aptitude_questions ORDER BY difficulty, set_no"
+    ).fetchall():
+        sets.setdefault(row["difficulty"], []).append(row["set_no"])
+    return {
+        "questions": [{**dict(r), "options": json.loads(r["options"])} for r in rows],
+        "difficulties": [d for d in DIFFICULTY_ORDER if d in sets],
+        "sets": sets,
+    }
 
 
 @app.post("/api/aptitude/submit")
 def aptitude_submit(payload: TestIn, user=Depends(current_user), conn=Depends(get_db)):
-    rows = conn.execute("SELECT * FROM aptitude_questions").fetchall()
     answers = {int(k): v for k, v in payload.answers.items()}
-    result = aptitude.score_test(rows, answers)
-    if result["total"] == 0:
+    if not answers:
         raise HTTPException(400, "No answers submitted.")
+    # Score only the questions that the student answered (the chosen set).
+    marks = ",".join("?" for _ in answers)
+    rows = conn.execute(
+        f"SELECT * FROM aptitude_questions WHERE id IN ({marks}) ORDER BY id", tuple(answers.keys())
+    ).fetchall()
+    if not rows:
+        raise HTTPException(400, "No answers submitted.")
+    result = aptitude.score_test(rows, answers)
     conn.execute(
         "INSERT INTO aptitude_results (user_id, score, total, weak_topics) VALUES (?, ?, ?, ?)",
         (user["id"], result["score"], result["total"], json.dumps(result["weak_topics"])),
     )
-    log_progress(conn, user["id"], "aptitude", f"Aptitude test: {result['score']}/{result['total']}.")
+    first = rows[0]
+    label = f"{str(first['difficulty']).title()}, set {first['set_no']}"
+    log_progress(conn, user["id"], "aptitude", f"Aptitude test ({label}): {result['score']}/{result['total']}.")
     conn.commit()
     return result
 

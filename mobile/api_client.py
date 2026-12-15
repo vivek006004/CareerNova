@@ -132,8 +132,11 @@ class CareerNovaClient:
 
     # ---------- aptitude ----------
 
-    def aptitude_questions(self):
-        return self._request("GET", "/aptitude/questions")["questions"]
+    def aptitude_questions(self, difficulty="", set_no=None):
+        query = f"difficulty={requests.utils.quote(difficulty)}"
+        if set_no is not None:
+            query += f"&set_no={int(set_no)}"
+        return self._request("GET", f"/aptitude/questions?{query}")["questions"]
 
     def submit_test(self, answers):
         return self._request("POST", "/aptitude/submit", {"answers": answers})

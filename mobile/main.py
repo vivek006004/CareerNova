@@ -587,27 +587,50 @@ class HomeScreen(Screen):
     # ---------- aptitude ----------
 
     def render_aptitude(self):
-        app = App.get_running_app()
         self.clear()
         self.add(heading("Aptitude practice"))
-        self.add(note("Answer the questions, then submit to see your score and weak topics."))
+        self.add(note("Pick a level and a set, load the questions, then submit."))
+        card = Card()
+        card.add_widget(note("Level"))
+        self.a_diff = Spinner(text="easy", values=["easy", "medium", "hard"],
+                              size_hint_y=None, height=dp(44))
+        card.add_widget(self.a_diff)
+        card.add_widget(note("Set"))
+        self.a_set = Spinner(text="1", values=["1", "2"], size_hint_y=None, height=dp(44))
+        card.add_widget(self.a_set)
+        card.add_widget(button("Load questions", self.load_test, primary=True))
+        self.add(card)
+        self.apt_status = note("")
+        self.add(self.apt_status)
+        self.apt_box = Card()
+        self.add(self.apt_box)
+
+    def load_test(self):
+        app = App.get_running_app()
         self.answers = {}
-        app.call(app.client.aptitude_questions, self.draw_questions_test,
+        self.apt_box.clear_widgets()
+        self.apt_status.text = "Loading…"
+        difficulty, set_no = self.a_diff.text, int(self.a_set.text)
+        app.call(lambda: app.client.aptitude_questions(difficulty, set_no), self.draw_questions_test,
                  lambda m: self.message(m, bad=True))
 
     def draw_questions_test(self, questions):
+        if not questions:
+            self.apt_status.text = "No questions for this level and set."
+            return
+        self.apt_status.text = f"{len(questions)} questions. Answer them, then press Submit test."
         for q in questions:
             card = Card()
             card.add_widget(wrapped(q["question"], font_size="14sp", bold=True))
-            card.add_widget(note(q["category"]))
+            card.add_widget(note(f"{q['category']} · {q['topic']}"))
             group = f"q{q['id']}"
             for index, option in enumerate(q["options"]):
                 btn = ToggleButton(text=option, group=group, size_hint_y=None, height=dp(42),
                                    font_size="13sp")
                 btn.bind(on_release=lambda b, qid=q["id"], i=index: self.answers.__setitem__(qid, i))
                 card.add_widget(btn)
-            self.add(card)
-        self.add(button("Submit test", self.submit_test, primary=True))
+            self.apt_box.add_widget(card)
+        self.apt_box.add_widget(button("Submit test", self.submit_test, primary=True))
 
     def submit_test(self):
         app = App.get_running_app()

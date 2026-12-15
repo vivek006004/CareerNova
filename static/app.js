@@ -518,15 +518,27 @@ async function loadInterviewHistory() {
 /* ---------- aptitude ---------- */
 
 async function renderAptitude() {
-  const { questions } = await api("/aptitude/questions");
-  const categories = [...new Set(questions.map(q => q.category))];
+  const { questions, difficulties, sets } = await api("/aptitude/questions");
+  const levels = ["easy", "medium", "hard"].filter(d => difficulties.includes(d));
+  const picked = { difficulty: levels[0] || "easy", set_no: (sets[levels[0]] || [1])[0] || 1 };
+  let pickedCat = "";
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
   view().innerHTML = `
     <h2>Aptitude practice</h2>
-    <p class="section-note">Answer all questions, then submit to see your score and weak topics.</p>
-    <div class="tabs inline" id="catTabs"><button class="tab active" data-cat="">All</button>${categories.map(c => `<button class="tab" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    <p class="section-note">Pick a level and a set. Answer the questions, then submit to see your score and weak topics.</p>
+    <div class="card">
+      <div class="muted">Level</div>
+      <div class="tabs inline" id="diffTabs">${levels.map(d => `<button class="tab" type="button" data-diff="${d}">${cap(d)}</button>`).join("")}</div>
+      <div class="muted">Set</div>
+      <div class="tabs inline" id="setTabs"></div>
+      <div class="muted">Category</div>
+      <div class="tabs inline" id="catTabs"></div>
+    </div>
     <form id="testForm" class="card">
-      ${questions.map(q => `<div class="q" data-cat="${esc(q.category)}" style="margin-bottom:16px">
-        <p style="margin:0 0 8px"><b>${esc(q.question)}</b> <span class="muted">· ${esc(q.category)}</span></p>
+      <p id="setInfo" class="muted" style="margin-top:0"></p>
+      ${questions.map(q => `<div class="q" data-id="${q.id}" data-cat="${esc(q.category)}" data-diff="${esc(q.difficulty)}" data-set="${q.set_no}" style="margin-bottom:16px">
+        <p style="margin:0 0 8px"><b>${esc(q.question)}</b> <span class="muted">· ${esc(q.category)} · ${esc(q.topic)}</span></p>
         ${q.options.map((o, i) => `<label style="display:block;color:var(--text);font-size:14px;margin:4px 0">
           <input type="radio" name="q${q.id}" value="${i}" /> ${esc(o)}</label>`).join("")}
       </div>`).join("")}
@@ -534,20 +546,57 @@ async function renderAptitude() {
     </form>
     <div id="testOut" style="margin-top:16px"></div>`;
 
-  $("#catTabs").querySelectorAll("[data-cat]").forEach(btn => btn.addEventListener("click", () => {
-    $("#catTabs").querySelectorAll("button").forEach(b => b.classList.toggle("active", b === btn));
+  function drawSets() {
+    const list = sets[picked.difficulty] || [];
+    if (!list.includes(picked.set_no)) picked.set_no = list[0] || 1;
+    $("#setTabs").innerHTML = list.map(n => `<button class="tab" type="button" data-set="${n}">Set ${n}</button>`).join("");
+    $("#setTabs").querySelectorAll("[data-set]").forEach(b => b.addEventListener("click", () => {
+      picked.set_no = Number(b.dataset.set);
+      drawSets();
+      applyFilter();
+    }));
+  }
+
+  function applyFilter() {
+    $("#diffTabs").querySelectorAll("[data-diff]").forEach(b => b.classList.toggle("active", b.dataset.diff === picked.difficulty));
+    $("#setTabs").querySelectorAll("[data-set]").forEach(b => b.classList.toggle("active", Number(b.dataset.set) === picked.set_no));
+    const inSet = questions.filter(q => q.difficulty === picked.difficulty && q.set_no === picked.set_no);
+    const categories = [...new Set(inSet.map(q => q.category))];
+    if (pickedCat && !categories.includes(pickedCat)) pickedCat = "";
+    $("#catTabs").innerHTML = ["", ...categories].map(c => `<button class="tab" type="button" data-cat="${esc(c)}">${esc(c || "All")}</button>`).join("");
+    $("#catTabs").querySelectorAll("[data-cat]").forEach(b => b.addEventListener("click", () => {
+      pickedCat = b.dataset.cat;
+      applyFilter();
+    }));
+    $("#catTabs").querySelectorAll("[data-cat]").forEach(b => b.classList.toggle("active", b.dataset.cat === pickedCat));
+    let shown = 0;
     document.querySelectorAll("#testForm .q").forEach(q => {
-      q.style.display = !btn.dataset.cat || q.dataset.cat === btn.dataset.cat ? "" : "none";
+      const show = q.dataset.diff === picked.difficulty && Number(q.dataset.set) === picked.set_no
+        && (!pickedCat || q.dataset.cat === pickedCat);
+      q.style.display = show ? "" : "none";
+      if (show) shown++;
     });
+    $("#setInfo").textContent = `${cap(picked.difficulty)} · Set ${picked.set_no}${pickedCat ? " · " + pickedCat : ""} · ${shown} question${shown === 1 ? "" : "s"}`;
+  }
+
+  $("#diffTabs").querySelectorAll("[data-diff]").forEach(b => b.addEventListener("click", () => {
+    picked.difficulty = b.dataset.diff;
+    pickedCat = "";
+    drawSets();
+    applyFilter();
   }));
+  drawSets();
+  applyFilter();
 
   $("#testForm").addEventListener("submit", async e => {
     e.preventDefault();
     const answers = {};
-    questions.forEach(q => {
-      const picked = document.querySelector(`input[name="q${q.id}"]:checked`);
-      if (picked) answers[q.id] = Number(picked.value);
+    document.querySelectorAll("#testForm .q").forEach(q => {
+      if (q.style.display === "none") return;
+      const pickedOpt = q.querySelector("input:checked");
+      if (pickedOpt) answers[Number(q.dataset.id)] = Number(pickedOpt.value);
     });
+    if (!Object.keys(answers).length) return toast("Answer at least one question.", true);
     try {
       const res = await api("/aptitude/submit", { method: "POST", body: { answers } });
       $("#testOut").innerHTML = `

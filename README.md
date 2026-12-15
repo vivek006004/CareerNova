@@ -185,6 +185,21 @@ A free Render account is enough:
 
 Render gives you a public link like `https://careernova.onrender.com`.
 
+## Aptitude practice
+
+The question bank has 60 questions. Each question has a level (`easy`,
+`medium` or `hard`) and belongs to one set. Each level has 2 sets of 10
+questions, so a student can pick a level and a set.
+
+- Web page: press **Easy**, **Medium** or **Hard**, then **Set 1** or **Set 2**,
+then answer the questions and press **Submit test**. A category filter is there too.
+- Phone app: pick the level and the set, then press **Load questions**.
+- Only the answered questions count in the score. The progress log shows the
+  level and set, for example `Aptitude test (Hard, set 2): 7/10.`
+
+The question list is in `app/seed_data.py`. On start, the app adds the level
+and set columns to an old database and adds new questions to it.
+
 ## Notes
 
 - Passwords are stored as PBKDF2-SHA256 hashes with 120000 rounds.
