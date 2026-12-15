@@ -88,11 +88,38 @@ logs out all old sessions.
 
 The code goes in two ways:
 
-- With `CN_SMTP_HOST` set, the app sends the code by email. For Gmail, use
-  `CN_SMTP_HOST=smtp.gmail.com`, `CN_SMTP_PORT=587`, your Gmail address in
-  `CN_SMTP_USER`, and an app password in `CN_SMTP_PASSWORD`.
+- With `CN_SMTP_HOST` set, the app sends the code by email.
 - Without it, the code prints in the server window, for example
   `[CareerNova] Password reset code for you@example.com: 123456`.
+
+The reset form tells you where the code went. If the email fails, it shows
+the reason and says that the code is in the server window.
+
+### Send the code to Gmail
+
+Put the mail settings in a file named `.env` in the project folder. Copy
+`.env.example` to `.env` and fill it in. The app reads `.env` on start. Restart
+the server after you change it. `.env` is not in git.
+
+```
+CN_SMTP_HOST=smtp.gmail.com
+CN_SMTP_PORT=587
+CN_SMTP_USER=you@gmail.com
+CN_SMTP_PASSWORD=your-16-letter-app-password
+CN_SMTP_FROM=you@gmail.com
+```
+
+Gmail does not accept your normal password for this. Make an **app password**:
+
+1. Turn on 2-Step Verification in your Google account.
+2. Open https://myaccount.google.com/apppasswords.
+3. Type a name such as `CareerNova` and press **Create**.
+4. Copy the 16-letter password into `CN_SMTP_PASSWORD`. Spaces are fine.
+5. Restart the server.
+
+Port 465 uses SSL. Port 587 uses STARTTLS and falls back to 465 if port 587 is
+blocked. If the code does not arrive, check the spam folder and the server
+window for the `[CareerNova]` lines.
 
 ## Test it
 

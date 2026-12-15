@@ -162,6 +162,7 @@ def utc_now():
 def forgot_password(payload: ForgotIn, conn=Depends(get_db)):
     email = payload.email.lower()
     row = conn.execute("SELECT id, name FROM users WHERE email = ?", (email,)).fetchone()
+    delivery, error = "unknown", None
     if row is not None:
         code = security.new_reset_code()
         expires = (utc_now() + timedelta(minutes=RESET_MINUTES)).isoformat(sep=" ", timespec="seconds")
@@ -173,10 +174,18 @@ def forgot_password(payload: ForgotIn, conn=Depends(get_db)):
             (row["id"], security.hash_password(code), expires),
         )
         conn.commit()
-        notify.send_reset_code(email, row["name"], code, RESET_MINUTES)
+        delivery, error = notify.send_reset_code(email, row["name"], code, RESET_MINUTES)
     # Same answer for known and unknown emails, so nobody can check who has an account.
-    return {"ok": True, "message": "If this email has an account, a 6-digit code was sent. "
-            f"The code works for {RESET_MINUTES} minutes."}
+    if delivery == "email":
+        message = f"We sent a 6-digit code to your email. It works for {RESET_MINUTES} minutes. Check the spam folder too."
+    elif delivery == "console" and error:
+        message = f"Could not send the email: {error} The code is in the server window instead."
+    elif delivery == "console":
+        message = f"Email is not set up, so the code is in the server window. It works for {RESET_MINUTES} minutes."
+    else:
+        message = (f"If this email has an account, a 6-digit code was sent. It works for {RESET_MINUTES} minutes. "
+                   "If email is not set up, the code is in the server window.")
+    return {"ok": True, "delivery": delivery, "message": message}
 
 
 @app.post("/api/reset-password")

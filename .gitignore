@@ -8,6 +8,9 @@ data/
 *.db
 *.sqlite3
 
+# Secret settings (mail password and database link)
+.env
+
 # Tool and app state
 .freebuff/
 .kivy/
