@@ -1,7 +1,7 @@
 """CareerNova AI backend: FastAPI app with auth and the five modules."""
 import io
 import json
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 
-from . import db, security
+from . import db, notify, security
 from .modules import aptitude, interview, jobs, resume, skillgap
 from .seed_data import ROLES
 
@@ -66,6 +66,16 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: EmailStr
     password: str
+
+
+class ForgotIn(BaseModel):
+    email: EmailStr
+
+
+class ResetIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=1, max_length=12)
+    new_password: str = Field(min_length=6, max_length=100)
 
 
 class ProfileIn(BaseModel):
@@ -137,6 +147,69 @@ def login(payload: LoginIn, conn=Depends(get_db)):
     conn.execute("INSERT INTO tokens (token, user_id) VALUES (?, ?)", (token, row["id"]))
     conn.commit()
     return {"token": token, "name": row["name"], "role": row["role"]}
+
+
+RESET_MINUTES = 15
+RESET_MAX_TRIES = 5
+
+
+def utc_now():
+    """Current UTC time without time zone info, to compare with stored text."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+@app.post("/api/forgot-password")
+def forgot_password(payload: ForgotIn, conn=Depends(get_db)):
+    email = payload.email.lower()
+    row = conn.execute("SELECT id, name FROM users WHERE email = ?", (email,)).fetchone()
+    if row is not None:
+        code = security.new_reset_code()
+        expires = (utc_now() + timedelta(minutes=RESET_MINUTES)).isoformat(sep=" ", timespec="seconds")
+        conn.execute(
+            """INSERT INTO password_resets (user_id, code_hash, expires_at, attempts, created_at)
+               VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)
+               ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,
+                 expires_at=excluded.expires_at, attempts=0, created_at=CURRENT_TIMESTAMP""",
+            (row["id"], security.hash_password(code), expires),
+        )
+        conn.commit()
+        notify.send_reset_code(email, row["name"], code, RESET_MINUTES)
+    # Same answer for known and unknown emails, so nobody can check who has an account.
+    return {"ok": True, "message": "If this email has an account, a 6-digit code was sent. "
+            f"The code works for {RESET_MINUTES} minutes."}
+
+
+@app.post("/api/reset-password")
+def reset_password(payload: ResetIn, conn=Depends(get_db)):
+    email = payload.email.lower()
+    user = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+    reset = None
+    if user is not None:
+        reset = conn.execute("SELECT * FROM password_resets WHERE user_id = ?", (user["id"],)).fetchone()
+    if reset is None:
+        raise HTTPException(400, "Ask for a new reset code first.")
+    try:
+        expires = datetime.fromisoformat(str(reset["expires_at"]))
+    except ValueError:
+        expires = utc_now() - timedelta(seconds=1)
+    if expires < utc_now():
+        conn.execute("DELETE FROM password_resets WHERE user_id = ?", (user["id"],))
+        conn.commit()
+        raise HTTPException(400, "This code has expired. Ask for a new code.")
+    if reset["attempts"] >= RESET_MAX_TRIES:
+        raise HTTPException(400, "Too many wrong tries. Ask for a new code.")
+    if not security.verify_password(payload.code.strip(), reset["code_hash"]):
+        conn.execute("UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = ?", (user["id"],))
+        conn.commit()
+        raise HTTPException(400, "Wrong code. Check the code and try again.")
+    conn.execute(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        (security.hash_password(payload.new_password), user["id"]),
+    )
+    conn.execute("DELETE FROM password_resets WHERE user_id = ?", (user["id"],))
+    conn.execute("DELETE FROM tokens WHERE user_id = ?", (user["id"],))
+    conn.commit()
+    return {"ok": True, "message": "Password changed. Log in with your new password."}
 
 
 @app.post("/api/logout")

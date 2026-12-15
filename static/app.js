@@ -51,17 +51,82 @@ $("#registerForm").addEventListener("submit", async e => {
 });
 
 function showAuthError(msg) {
+  $("#authInfo").classList.add("hidden");
   const el = $("#authError");
   el.textContent = msg;
   el.classList.remove("hidden");
+}
+
+function showAuthInfo(msg) {
+  $("#authError").classList.add("hidden");
+  const el = $("#authInfo");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function hideAuthMessages() {
+  $("#authError").classList.add("hidden");
+  $("#authInfo").classList.add("hidden");
+}
+
+function showLoginForm(email = "") {
+  document.querySelectorAll("[data-auth]").forEach(b => b.classList.toggle("active", b.dataset.auth === "login"));
+  $("#forgotForm").classList.add("hidden");
+  $("#registerForm").classList.add("hidden");
+  $("#loginForm").classList.remove("hidden");
+  if (email) $("#loginForm [name=email]").value = email;
 }
 
 document.querySelectorAll("[data-auth]").forEach(btn => btn.addEventListener("click", () => {
   document.querySelectorAll("[data-auth]").forEach(b => b.classList.toggle("active", b === btn));
   $("#loginForm").classList.toggle("hidden", btn.dataset.auth !== "login");
   $("#registerForm").classList.toggle("hidden", btn.dataset.auth !== "register");
-  $("#authError").classList.add("hidden");
+  $("#forgotForm").classList.add("hidden");
+  hideAuthMessages();
 }));
+
+$("#forgotLink").addEventListener("click", () => {
+  document.querySelectorAll("[data-auth]").forEach(b => b.classList.remove("active"));
+  $("#loginForm").classList.add("hidden");
+  $("#registerForm").classList.add("hidden");
+  $("#forgotForm").classList.remove("hidden");
+  $("#forgotForm").reset();
+  $("#forgotStep2").classList.add("hidden");
+  $("#forgotSubmit").textContent = "Send reset code";
+  $("#forgotNote").textContent = "Type your email. We will send you a 6-digit code. The code works for 15 minutes.";
+  const email = $("#loginForm [name=email]").value.trim();
+  if (email) $("#forgotForm [name=email]").value = email;
+  hideAuthMessages();
+});
+
+$("#forgotBack").addEventListener("click", () => { showLoginForm(); hideAuthMessages(); });
+
+$("#forgotForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const email = String(f.get("email") || "").trim();
+  const step2 = !$("#forgotStep2").classList.contains("hidden");
+  try {
+    if (!step2) {
+      const data = await api("/forgot-password", { method: "POST", body: { email } });
+      $("#forgotStep2").classList.remove("hidden");
+      $("#forgotSubmit").textContent = "Set new password";
+      $("#forgotNote").textContent = "Type the 6-digit code and your new password. In local mode, the code shows in the server window.";
+      showAuthInfo(data.message);
+      return;
+    }
+    const code = String(f.get("code") || "").trim();
+    const newPassword = String(f.get("new_password") || "");
+    if (code.length !== 6) return showAuthError("Type the 6-digit code.");
+    if (newPassword.length < 6) return showAuthError("Use a password of 6 or more characters.");
+    const data = await api("/reset-password", { method: "POST", body: { email, code, new_password: newPassword } });
+    $("#forgotForm").reset();
+    $("#forgotStep2").classList.add("hidden");
+    $("#forgotSubmit").textContent = "Send reset code";
+    showLoginForm(email);
+    showAuthInfo(data.message);
+  } catch (err) { showAuthError(err.message); }
+});
 
 $("#logoutBtn").addEventListener("click", () => logout());
 
@@ -80,7 +145,7 @@ function logout() {
 async function startSession(token, name) {
   state.token = token;
   localStorage.setItem("cn_token", token);
-  $("#authError").classList.add("hidden");
+  hideAuthMessages();
   await boot(name);
 }
 

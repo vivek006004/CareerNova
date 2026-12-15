@@ -115,6 +115,7 @@ class LoginScreen(Screen):
         card.add_widget(email_box)
         card.add_widget(pass_box)
         card.add_widget(button("Log in", self.do_login, primary=True))
+        card.add_widget(button("Forgot password?", self.open_forgot))
         root.add_widget(card)
 
         new_card = Card()
@@ -146,6 +147,55 @@ class LoginScreen(Screen):
         self.set_status("Checking…")
         app.call(lambda: app.client.login(email, password), app.after_login,
                  lambda msg: self.set_status(msg, bad=True))
+
+    def open_forgot(self):
+        app = App.get_running_app()
+        box = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+        box.add_widget(wrapped("Reset your password", font_size="17sp", bold=True))
+        box.add_widget(note("Press Send code first. Then type the 6-digit code and a new password. "
+                              "In local mode, the code shows in the server window."))
+        email_box, email = field("Email")
+        email.text = self.email.text.strip()
+        code_box, code = field("Reset code")
+        pass_box, newpass = field("New password (at least 6 characters)", password=True)
+        status = note("")
+        popup = Popup(title="Forgot password", content=box, size_hint=(0.92, 0.9))
+
+        def send():
+            address = email.text.strip()
+            if not address:
+                status.text = "Type your email first."
+                return
+            status.text = "Sending…"
+            app.call(lambda: app.client.forgot_password(address),
+                     lambda r: setattr(status, "text", r.get("message", "Code sent.")),
+                     lambda m: setattr(status, "text", m))
+
+        def save():
+            address, reset_code, password = email.text.strip(), code.text.strip(), newpass.text
+            if len(reset_code) != 6:
+                status.text = "Type the 6-digit code."
+                return
+            if len(password) < 6:
+                status.text = "Use a password of 6 or more characters."
+                return
+            status.text = "Saving…"
+
+            def done(_):
+                self.password.text = ""
+                self.set_status("Password changed. Log in with your new password.")
+                popup.dismiss()
+
+            app.call(lambda: app.client.reset_password(address, reset_code, password), done,
+                     lambda m: setattr(status, "text", m))
+
+        box.add_widget(email_box)
+        box.add_widget(button("Send code", send))
+        box.add_widget(code_box)
+        box.add_widget(pass_box)
+        box.add_widget(button("Set new password", save, primary=True))
+        box.add_widget(status)
+        popup.open()
 
     def do_register(self):
         app = App.get_running_app()

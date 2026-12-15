@@ -27,6 +27,7 @@
         <label>Email<input name="email" type="email" required placeholder="you@example.com" /></label>
         <label>Password<input name="password" type="password" required minlength="6" /></label>
         <button class="btn primary" type="submit">Log in</button>
+        <button class="btn ghost" type="button" id="forgotLink">Forgot password?</button>
       </form>
       <form id="registerForm" class="stack hidden">
         <label>Full name<input name="name" required minlength="2" placeholder="Your name" /></label>
@@ -34,7 +35,18 @@
         <label>Password<input name="password" type="password" required minlength="6" placeholder="At least 6 characters" /></label>
         <button class="btn primary" type="submit">Create account</button>
       </form>
+      <form id="forgotForm" class="stack hidden">
+        <p id="forgotNote" class="muted">Type your email. We will send you a 6-digit code. The code works for 15 minutes.</p>
+        <label>Email<input name="email" type="email" required placeholder="you@example.com" /></label>
+        <div id="forgotStep2" class="stack hidden">
+          <label>Reset code<input name="code" inputmode="numeric" maxlength="6" placeholder="6-digit code" /></label>
+          <label>New password<input name="new_password" type="password" placeholder="At least 6 characters" /></label>
+        </div>
+        <button class="btn primary" type="submit" id="forgotSubmit">Send reset code</button>
+        <button class="btn ghost" type="button" id="forgotBack">Back to log in</button>
+      </form>
       <p id="authError" class="error hidden"></p>
+      <p id="authInfo" class="ok hidden"></p>
     </section>
   </main>
 

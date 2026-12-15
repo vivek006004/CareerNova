@@ -73,6 +73,28 @@ Other settings:
 | `CN_DB_PATH` | Where the SQLite file goes | `data/careernova.db` |
 | `CN_ADMIN_EMAIL` | Admin login name | `admin@careernova.ai` |
 | `CN_ADMIN_PASSWORD` | Admin password | `admin123` |
+| `CN_SMTP_HOST` | Mail server for password reset codes. Empty means the code prints in the server window. | empty |
+| `CN_SMTP_PORT` | Mail server port. 465 uses SSL, other ports use STARTTLS. | `587` |
+| `CN_SMTP_USER` | Mail server login name | empty |
+| `CN_SMTP_PASSWORD` | Mail server password, or an app password | empty |
+| `CN_SMTP_FROM` | Sender address on the reset email | `CN_SMTP_USER` |
+
+## Forgot password
+
+On the log-in page, press **Forgot password?**. Type your email. The app sends
+a 6-digit code. Type the code and a new password on the same form. The code
+works for 15 minutes and stops working after 5 wrong tries. A new password also
+logs out all old sessions.
+
+The code goes in two ways:
+
+- With `CN_SMTP_HOST` set, the app sends the code by email. For Gmail, use
+  `CN_SMTP_HOST=smtp.gmail.com`, `CN_SMTP_PORT=587`, your Gmail address in
+  `CN_SMTP_USER`, and an app password in `CN_SMTP_PASSWORD`.
+- Without it, the code prints in the server window, for example
+  `[CareerNova] Password reset code for you@example.com: 123456`.
+
+## Test it
 
 ## Test it
 

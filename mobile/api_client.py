@@ -67,6 +67,14 @@ class CareerNovaClient:
         self.token = data["token"]
         return data
 
+    def forgot_password(self, email):
+        return self._request("POST", "/forgot-password", {"email": email})
+
+    def reset_password(self, email, code, new_password):
+        return self._request("POST", "/reset-password", {
+            "email": email, "code": code, "new_password": new_password,
+        })
+
     def logout(self):
         if self.token:
             try:

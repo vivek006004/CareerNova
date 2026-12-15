@@ -26,3 +26,8 @@ def verify_password(password: str, stored: str) -> bool:
 
 def new_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def new_reset_code() -> str:
+    """A 6-digit code for password reset."""
+    return f"{secrets.randbelow(1_000_000):06d}"
