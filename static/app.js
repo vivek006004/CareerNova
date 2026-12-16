@@ -206,6 +206,7 @@ $("#phoneForm").addEventListener("submit", async e => {
 $("#logoutBtn").addEventListener("click", () => logout());
 
 function logout() {
+  stopVoiceSession();
   if (state.token) api("/logout", { method: "POST" }).catch(() => {});
   localStorage.removeItem("cn_token");
   state.token = null; state.user = null;
@@ -274,6 +275,7 @@ function roleOptions(selected = "") {
 }
 
 async function render() {
+  stopVoiceSession();
   const map = {
     dashboard: renderDashboard, profile: renderProfile, resume: renderResume,
     analysis: renderAnalysis, interview: renderInterview, aptitude: renderAptitude,
@@ -538,26 +540,83 @@ async function renderAnalysis() {
 
 /* ---------- interview ---------- */
 
+let interviewState = null;
+
 async function renderInterview() {
   const role = state.profile.target_role || (state.roles[0] && state.roles[0].name);
   const { questions } = await api("/interview/questions?role=" + encodeURIComponent(role));
+  const answered = new Set(questions.filter(q => q.best_score !== null && q.best_score !== undefined).map(q => q.id));
+  const scores = new Map(questions.map(q => [q.id, q.best_score]));
+  interviewState = { role, questions, answered, scores };
+
   view().innerHTML = `
     <h2>Interview practice</h2>
-    <p class="section-note">Answer a question and get a score with points you missed.</p>
-    <div class="row"><label>Role<select id="iRole">${roleOptions(role)}</select></label></div>
+    <p class="section-note">Answer each question, get a score and tips. When you answer all questions, the AI voice agent Nova takes your full interview by voice.</p>
+    <div class="row">
+      <label>Role<select id="iRole">${roleOptions(role)}</select></label>
+      <div class="iv-progress-wrap">
+        <div class="muted" id="iProgressText"></div>
+        <div class="bar" style="margin:6px 0 0"><div id="iProgressBar"></div></div>
+      </div>
+    </div>
+    <div class="card voice-cta" id="voiceCta" style="margin-top:14px"></div>
     <div class="card" style="margin-top:14px">
       <ul class="clean" id="qList">
-        ${questions.map(q => `<li data-id="${q.id}" data-q="${esc(q.question)}">
-          <b>${esc(q.question)}</b><small>${esc(q.role)}</small>
+        ${questions.map((q, i) => `<li class="q-item ${answered.has(q.id) ? "done" : ""}" data-id="${q.id}">
+          <div class="q-head">
+            <span class="q-no">${i + 1}</span>
+            <div class="q-title"><b>${esc(q.question)}</b><small>${esc(q.role)}</small></div>
+            <span class="q-score" data-score="${q.id}">${answered.has(q.id) ? Math.round(q.best_score) + "%" : ""}</span>
+          </div>
           <div class="answerBox hidden" style="margin-top:8px">
+            <div class="q-hints">
+              <button class="btn small ghost" type="button" data-hint="${q.id}">Show hints</button>
+              <span class="hidden" data-hintlist="${q.id}">${chips(q.keywords)}</span>
+            </div>
             <textarea placeholder="Type your answer"></textarea>
-            <div style="margin-top:8px"><button class="btn small primary" type="button" data-send="${q.id}">Check answer</button></div>
+            <div class="q-actions"><button class="btn small primary" type="button" data-send="${q.id}">Check answer</button></div>
             <div class="result" style="margin-top:8px"></div>
           </div>
         </li>`).join("")}
       </ul>
     </div>
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Recent answers</h3><div id="iHistory" class="muted">Loading…</div></div>`;
+
+  const drawProgress = () => {
+    const total = questions.length;
+    const done = questions.filter(q => answered.has(q.id)).length;
+    const vals = questions.filter(q => answered.has(q.id) && scores.get(q.id) !== null && scores.get(q.id) !== undefined).map(q => scores.get(q.id));
+    const avg = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
+    $("#iProgressText").textContent = `${done} of ${total} questions answered${vals.length ? ` · average score ${avg}%` : ""}`;
+    $("#iProgressBar").style.width = `${total ? Math.round((done / total) * 100) : 0}%`;
+    drawVoiceCta();
+  };
+
+  const drawVoiceCta = () => {
+    const cta = $("#voiceCta");
+    if (!cta) return;
+    const unlocked = questions.length > 0 && questions.every(q => answered.has(q.id));
+    const left = questions.length - questions.filter(q => answered.has(q.id)).length;
+    cta.classList.toggle("unlocked", unlocked);
+    cta.innerHTML = unlocked
+      ? `<div class="voice-cta-row">
+           <div class="voice-cta-orb"><i></i><i></i><i></i></div>
+           <div style="flex:1 1 220px">
+             <b>All questions answered. Ready for your AI voice interview?</b>
+             <p class="muted" style="margin:4px 0 0">Nova will ask you the questions by voice, listen to your spoken answers and give you a full report at the end.</p>
+           </div>
+           <button class="btn primary" type="button" id="startVoice">Start AI voice interview</button>
+         </div>`
+      : `<div class="voice-cta-row">
+           <div class="voice-cta-orb locked"><i></i><i></i><i></i></div>
+           <div style="flex:1 1 220px">
+             <b>AI voice interview with Nova</b>
+             <p class="muted" style="margin:4px 0 0">Answer all ${questions.length} questions above to unlock the voice interview. Nova will ask each question out loud and listen to your answer.</p>
+           </div>
+           <span class="chip">${left} left</span>
+         </div>`;
+    if (unlocked) $("#startVoice").addEventListener("click", () => openVoiceInterview(role, questions));
+  };
 
   $("#iRole").addEventListener("change", async e => {
     state.profile.target_role = e.target.value;
@@ -566,22 +625,40 @@ async function renderInterview() {
   });
 
   $("#qList").querySelectorAll("li").forEach(li => li.addEventListener("click", e => {
-    if (e.target.tagName === "BUTTON" || e.target.tagName === "TEXTAREA") return;
+    if (e.target.closest("button, textarea, .q-hints")) return;
     li.querySelector(".answerBox").classList.toggle("hidden");
   }));
 
-  $("#qList").querySelectorAll("[data-send]").forEach(btn => btn.addEventListener("click", async () => {
-    const box = btn.closest(".answerBox");
-    const answer = box.querySelector("textarea").value;
-    try {
-      const res = await api("/interview/answer", { method: "POST", body: { question_id: Number(btn.dataset.send), answer } });
-      box.querySelector(".result").innerHTML = `
-        <p><b>Score: ${res.score}%</b></p>
-        <ul class="clean">${res.feedback.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`;
-      loadInterviewHistory();
-    } catch (err) { toast(err.message, true); }
+  $("#qList").querySelectorAll("[data-hint]").forEach(btn => btn.addEventListener("click", () => {
+    const span = btn.parentElement.querySelector("[data-hintlist]");
+    const open = span.classList.toggle("hidden");
+    btn.textContent = open ? "Show hints" : "Hide hints";
   }));
 
+  $("#qList").querySelectorAll("[data-send]").forEach(btn => btn.addEventListener("click", async () => {
+    const li = btn.closest("li");
+    const box = btn.closest(".answerBox");
+    const answer = box.querySelector("textarea").value;
+    if (answer.trim().split(/\s+/).filter(Boolean).length < 3) return toast("Write a longer answer.", true);
+    btn.disabled = true;
+    try {
+      const id = Number(btn.dataset.send);
+      const res = await api("/interview/answer", { method: "POST", body: { question_id: id, answer } });
+      box.querySelector(".result").innerHTML = `
+        <p><b>Score: ${res.score}%</b></p>
+        <div class="bar"><div style="width:${Math.min(100, res.score)}%"></div></div>
+        <ul class="clean">${res.feedback.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`;
+      li.classList.add("done");
+      answered.add(id);
+      scores.set(id, res.score);
+      li.querySelector(".q-score").textContent = Math.round(res.score) + "%";
+      drawProgress();
+      loadInterviewHistory();
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false;
+  }));
+
+  drawProgress();
   loadInterviewHistory();
 }
 
@@ -592,6 +669,417 @@ async function loadInterviewHistory() {
   el.innerHTML = history.length
     ? `<ul class="clean">${history.map(h => `<li>${esc(h.question)}<small>${esc(h.role)} · score ${h.score}% · ${esc(h.created_at)}</small></li>`).join("")}</ul>`
     : '<p class="muted">No answers yet.</p>';
+}
+
+/* ---------- AI voice interviewer (Nova) ---------- */
+
+const voiceState = {
+  active: false, ending: false, role: "", questions: [], index: 0, results: [],
+  muted: false, listening: false, recognition: null, transcript: "",
+  resolveSpeak: null, speakTimer: null,
+  supportedSTT: !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+};
+
+function stopVoiceSession() {
+  voiceState.active = false;
+  voiceState.ending = false;
+  voiceState.listening = false;
+  if (voiceState.recognition) {
+    const rec = voiceState.recognition;
+    voiceState.recognition = null;
+    try { rec.onresult = null; rec.onend = null; rec.onerror = null; rec.abort(); } catch (_) {}
+  }
+  if (voiceState.speakTimer) { clearTimeout(voiceState.speakTimer); voiceState.speakTimer = null; }
+  const done = voiceState.resolveSpeak;
+  voiceState.resolveSpeak = null;
+  if (done) done();
+  if ("speechSynthesis" in window) { try { speechSynthesis.cancel(); } catch (_) {} }
+  const el = document.getElementById("voiceOverlay");
+  if (el) el.remove();
+}
+
+function agentSpeak(text) {
+  return new Promise(resolve => {
+    voiceState.resolveSpeak = () => resolve();
+    if (voiceState.muted || !("speechSynthesis" in window) || !text) {
+      voiceState.resolveSpeak = null;
+      return resolve();
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (voiceState.speakTimer) { clearTimeout(voiceState.speakTimer); voiceState.speakTimer = null; }
+      const r = voiceState.resolveSpeak;
+      voiceState.resolveSpeak = null;
+      if (r) r();
+    };
+    try { speechSynthesis.cancel(); } catch (_) {}
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+    const pick = voices.find(v => /en-IN/i.test(v.lang)) || voices.find(v => /^en[-_]/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang));
+    if (pick) utter.voice = pick;
+    utter.lang = pick ? pick.lang : "en-IN";
+    utter.rate = 0.95;
+    utter.pitch = 1;
+    utter.onend = finish;
+    utter.onerror = finish;
+    voiceState.speakTimer = setTimeout(finish, 6000 + text.length * 110);
+    try { speechSynthesis.speak(utter); } catch (_) { finish(); }
+  });
+}
+
+function setVoiceStage(stageState, status, caption) {
+  const overlay = document.getElementById("voiceOverlay");
+  if (!overlay) return;
+  overlay.dataset.state = stageState;
+  if (status !== undefined) { const el = $("#voiceStatus"); if (el) el.textContent = status; }
+  if (caption !== undefined) { const el = $("#voiceCaption"); if (el) el.textContent = caption; }
+}
+
+function setVoiceTurn(enabled, note) {
+  ["voiceMic", "voiceSubmit"].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !enabled; });
+  const ta = document.getElementById("voiceAnswer");
+  if (ta) ta.disabled = !enabled;
+  if (note !== undefined) { const n = document.getElementById("voiceNote"); if (n) n.textContent = note; }
+}
+
+function updateMicButton() {
+  const btn = document.getElementById("voiceMic");
+  if (!btn) return;
+  btn.textContent = voiceState.listening ? "Stop recording" : "Record answer";
+  btn.classList.toggle("recording", voiceState.listening);
+}
+
+function openVoiceInterview(role, questions) {
+  stopVoiceSession();
+  voiceState.active = true;
+  voiceState.ending = false;
+  voiceState.role = role;
+  voiceState.questions = questions.map(q => ({ id: q.id, question: q.question, role: q.role }));
+  voiceState.index = 0;
+  voiceState.results = [];
+  voiceState.muted = false;
+  voiceState.transcript = "";
+
+  const el = document.createElement("div");
+  el.id = "voiceOverlay";
+  el.className = "voice-overlay";
+  el.dataset.state = "idle";
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.innerHTML = `
+    <div class="voice-panel card">
+      <div class="voice-head">
+        <div class="voice-brand"><span class="voice-dot"></span> Nova · AI Voice Interviewer</div>
+        <div class="voice-head-actions">
+          <button class="btn small" id="voiceMute" type="button">Mute voice</button>
+          <button class="btn small" id="voiceClose" type="button">End interview</button>
+        </div>
+      </div>
+      <div class="voice-stage">
+        <div class="voice-orb"><i></i><i></i><i></i><b>AI</b></div>
+        <div>
+          <div class="voice-status" id="voiceStatus">Starting…</div>
+          <div class="muted" id="voiceProgress"></div>
+        </div>
+      </div>
+      <div class="voice-caption" id="voiceCaption"></div>
+      <div class="voice-answer">
+        <label>Your answer <span class="muted" id="voiceNote"></span>
+          <textarea id="voiceAnswer" rows="3" placeholder="Press Record answer and speak. You can also type here."></textarea>
+        </label>
+        <div class="voice-actions">
+          <button class="btn" id="voiceMic" type="button">Record answer</button>
+          <button class="btn primary" id="voiceSubmit" type="button">Submit answer</button>
+        </div>
+      </div>
+    </div>`;
+  document.body.appendChild(el);
+
+  $("#voiceMute").addEventListener("click", () => {
+    voiceState.muted = !voiceState.muted;
+    $("#voiceMute").textContent = voiceState.muted ? "Unmute voice" : "Mute voice";
+    if (voiceState.muted && "speechSynthesis" in window) {
+      try { speechSynthesis.cancel(); } catch (_) {}
+      const r = voiceState.resolveSpeak;
+      voiceState.resolveSpeak = null;
+      if (r) r();
+    }
+  });
+
+  $("#voiceClose").addEventListener("click", () => {
+    if (!voiceState.results.length) return stopVoiceSession();
+    if (!confirm("End the voice interview now and see your report?")) return;
+    if ("speechSynthesis" in window) { try { speechSynthesis.cancel(); } catch (_) {} }
+    const r = voiceState.resolveSpeak;
+    voiceState.resolveSpeak = null;
+    if (r) r();
+    finishVoiceInterview();
+  });
+
+  $("#voiceMic").addEventListener("click", () => {
+    if (voiceState.listening) {
+      stopListening();
+      const box = $("#voiceAnswer");
+      const text = box ? box.value.trim() : "";
+      setVoiceStage("idle", text
+        ? "Your answer is ready. Check it, fix any word, then press Submit answer."
+        : "I did not hear an answer. Press Record answer and try again, or type your answer.");
+      setVoiceTurn(true, "Edit your answer, then press Submit answer.");
+    } else {
+      startListening();
+    }
+  });
+
+  $("#voiceSubmit").addEventListener("click", submitVoiceAnswer);
+  $("#voiceAnswer").addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submitVoiceAnswer();
+  });
+
+  $("#voiceProgress").textContent = `${voiceState.questions.length} questions · ${role}`;
+  runVoiceIntro();
+}
+
+async function runVoiceIntro() {
+  const total = voiceState.questions.length;
+  const greeting = `Hello! I am Nova, your AI interviewer for the ${voiceState.role} role. I will ask you ${total} questions. Speak clearly after each question. Let us start.`;
+  setVoiceStage("speaking", `Nova is greeting you · ${voiceState.role}`, greeting);
+  setVoiceTurn(false, "Nova is speaking…");
+  await agentSpeak(greeting);
+  if (!voiceState.active || voiceState.ending) return;
+  askVoiceQuestion();
+}
+
+async function askVoiceQuestion() {
+  if (!voiceState.active || voiceState.ending) return;
+  if (voiceState.index >= voiceState.questions.length) return finishVoiceInterview();
+  const q = voiceState.questions[voiceState.index];
+  const n = voiceState.index + 1;
+  const progress = $("#voiceProgress");
+  if (progress) progress.textContent = `Question ${n} of ${voiceState.questions.length} · ${voiceState.role}`;
+  const box = $("#voiceAnswer");
+  if (box) box.value = "";
+  voiceState.transcript = "";
+  setVoiceStage("speaking", `Question ${n} of ${voiceState.questions.length} · Nova is asking…`, `Question ${n}: ${q.question}`);
+  setVoiceTurn(false, "Listen to Nova's question.");
+  await agentSpeak(`Question ${n}. ${q.question}`);
+  if (!voiceState.active || voiceState.ending) return;
+  beginVoiceTurn();
+}
+
+function beginVoiceTurn() {
+  setVoiceTurn(true, voiceState.supportedSTT
+    ? "Press Record answer and speak, or type your answer."
+    : "Voice input is not supported in this browser. Type your answer.");
+  if (voiceState.supportedSTT) {
+    startListening();
+  } else {
+    setVoiceStage("idle", "Your turn. Type your answer and press Submit answer.");
+    const box = document.getElementById("voiceAnswer");
+    if (box) box.focus();
+  }
+}
+
+function startListening() {
+  if (!voiceState.active || voiceState.listening) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    setVoiceStage("idle", "Your turn. Type your answer and press Submit answer.");
+    const box = document.getElementById("voiceAnswer");
+    if (box) box.focus();
+    return;
+  }
+  if ("speechSynthesis" in window) { try { speechSynthesis.cancel(); } catch (_) {} }
+  const rec = new SR();
+  rec.lang = "en-IN";
+  rec.interimResults = true;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  voiceState.recognition = rec;
+  voiceState.listening = true;
+  voiceState.transcript = "";
+  const box = document.getElementById("voiceAnswer");
+  if (box) box.value = "";
+  setVoiceStage("listening", "Listening… speak your answer. Press Stop recording when you are done.");
+  updateMicButton();
+
+  rec.onresult = e => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript;
+      if (e.results[i].isFinal) voiceState.transcript += (voiceState.transcript ? " " : "") + t.trim();
+      else interim += t;
+    }
+    const ta = document.getElementById("voiceAnswer");
+    if (ta) ta.value = (voiceState.transcript + (interim ? " " + interim : "")).trim();
+  };
+  rec.onerror = e => {
+    voiceState.listening = false;
+    voiceState.recognition = null;
+    updateMicButton();
+    if (!voiceState.active) return;
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      setVoiceStage("idle", "Microphone is blocked. Allow the microphone in your browser, or type your answer below.");
+    } else if (e.error === "no-speech") {
+      setVoiceStage("idle", "I did not hear anything. Press Record answer and try again, or type your answer.");
+    } else if (e.error !== "aborted") {
+      setVoiceStage("idle", `Voice input had a problem (${e.error}). Press Record answer again, or type your answer.`);
+    }
+    setVoiceTurn(true, "Edit your answer, then press Submit answer.");
+  };
+  rec.onend = () => {
+    if (voiceState.recognition !== rec) return;
+    voiceState.listening = false;
+    voiceState.recognition = null;
+    updateMicButton();
+    if (!voiceState.active) return;
+    const ta = document.getElementById("voiceAnswer");
+    const text = ta ? ta.value.trim() : "";
+    setVoiceStage("idle", text
+      ? "Your answer is ready. Check it, fix any word, then press Submit answer. Or press Record answer to speak again."
+      : "I did not hear an answer. Press Record answer and try again, or type your answer.");
+    setVoiceTurn(true, "Speak again or edit, then press Submit answer.");
+  };
+  try {
+    rec.start();
+  } catch (_) {
+    voiceState.listening = false;
+    voiceState.recognition = null;
+    updateMicButton();
+    setVoiceStage("idle", "Could not start the microphone. Type your answer below.");
+    setVoiceTurn(true, "Type your answer, then press Submit answer.");
+  }
+}
+
+function stopListening() {
+  const rec = voiceState.recognition;
+  voiceState.listening = false;
+  voiceState.recognition = null;
+  if (rec) { try { rec.stop(); } catch (_) {} }
+  updateMicButton();
+}
+
+async function submitVoiceAnswer() {
+  if (!voiceState.active || voiceState.ending || voiceState.listening) return;
+  const q = voiceState.questions[voiceState.index];
+  if (!q) return;
+  const box = document.getElementById("voiceAnswer");
+  const answer = box ? box.value.trim() : "";
+  if (answer.split(/\s+/).filter(Boolean).length < 3) return toast("Say or type a longer answer.", true);
+  stopListening();
+  setVoiceTurn(false, "Nova is checking your answer…");
+  setVoiceStage("thinking", "Nova is checking your answer…", `Your answer: ${answer}`);
+  try {
+    const res = await api("/interview/answer", { method: "POST", body: { question_id: q.id, answer } });
+    voiceState.results.push({ question_id: q.id, question: q.question, score: res.score, feedback: res.feedback });
+    if (interviewState) {
+      interviewState.answered.add(q.id);
+      interviewState.scores.set(q.id, res.score);
+      const li = document.querySelector(`#qList li[data-id="${q.id}"]`);
+      if (li) {
+        li.classList.add("done");
+        const sc = li.querySelector(".q-score");
+        if (sc) sc.textContent = Math.round(res.score) + "%";
+      }
+    }
+    if (!voiceState.active || voiceState.ending) return;
+    const head = res.score >= 70 ? "Good answer." : res.score >= 40 ? "Partly correct." : "This answer needs more work.";
+    const fbText = res.feedback.slice(0, 3).join(" ");
+    setVoiceStage("speaking", `Nova is giving feedback · score ${res.score}%`, fbText);
+    await agentSpeak(`${head} Your score is ${Math.round(res.score)} percent. ${fbText}`);
+    if (!voiceState.active || voiceState.ending) return;
+    voiceState.index += 1;
+    askVoiceQuestion();
+  } catch (err) {
+    toast(err.message, true);
+    setVoiceStage("idle", "Your answer was not saved. Press Submit answer to try again.", `Your answer: ${answer}`);
+    setVoiceTurn(true, "Press Submit answer to try again.");
+  }
+}
+
+async function finishVoiceInterview() {
+  if (!voiceState.active) return;
+  voiceState.ending = true;
+  stopListening();
+  const ids = voiceState.results.map(r => r.question_id);
+  if (!ids.length) {
+    voiceState.ending = false;
+    setVoiceStage("idle", "No answer was recorded yet. Press Record answer to continue.");
+    return;
+  }
+  setVoiceTurn(false, "Nova is preparing your report…");
+  setVoiceStage("thinking", "Nova is preparing your final report…", "Well done. Let me prepare your interview report.");
+  let report;
+  try {
+    report = await api("/interview/report", { method: "POST", body: { role: voiceState.role, question_ids: ids } });
+  } catch (err) {
+    voiceState.ending = false;
+    toast(err.message, true);
+    setVoiceStage("idle", "Could not build the report. Please try again.", "");
+    return;
+  }
+  if (!voiceState.active) return;
+  await agentSpeak(`Interview complete. Your overall score is ${Math.round(report.overall)} percent. ${report.verdict}`);
+  if (!voiceState.active) return;
+  voiceState.index = voiceState.questions.length;
+  showVoiceReport(report);
+  loadInterviewHistory();
+}
+
+function showVoiceReport(report) {
+  const overlay = document.getElementById("voiceOverlay");
+  const panel = overlay && overlay.querySelector(".voice-panel");
+  if (!overlay || !panel) return;
+  overlay.dataset.state = "done";
+  panel.innerHTML = `
+    <div class="voice-head">
+      <div class="voice-brand"><span class="voice-dot"></span> Nova · Interview report</div>
+      <div class="voice-head-actions"><button class="btn small" id="voiceClose" type="button">Close</button></div>
+    </div>
+    <div class="card report-card" style="margin-top:14px">
+      <div class="result-head">
+        <div class="score-circle" style="--p:${report.overall}"><span>${Math.round(report.overall)}%</span></div>
+        <div>
+          <h3 style="margin:0">${esc(report.role || "Interview")} · ${report.total} questions</h3>
+          <p style="margin:6px 0 0">${esc(report.verdict)}</p>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3 style="margin-top:0">Strong answers</h3>
+      ${report.strengths.length ? `<ul class="clean">${report.strengths.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : '<p class="muted">No strong answer yet. Practise again.</p>'}
+      <h3 style="margin-top:16px">Answers to improve</h3>
+      ${report.improvements.length
+        ? report.improvements.map(i => `<div class="review wrong">
+            <p><b>${esc(i.question)}</b> · score ${Math.round(i.score)}%</p>
+            <p>${i.missing && i.missing.length ? `Add these points: ${i.missing.map(m => `<span class="chip bad">${esc(m)}</span>`).join("")}` : "Give a longer answer with one example."}</p>
+          </div>`).join("")
+        : '<p class="muted">No weak answer. Good work.</p>'}
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3 style="margin-top:0">Nova's tips</h3>
+      <ul class="clean">${report.tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h3 style="margin-top:0">Your answers</h3>
+      ${report.items.map((it, i) => `<div class="review ${it.score >= 70 ? "" : "wrong"}">
+        <p><b>${i + 1}. ${esc(it.question)}</b> · score ${Math.round(it.score)}%</p>
+        <p class="muted">Your answer: ${esc(it.answer)}</p>
+      </div>`).join("")}
+    </div>
+    <div class="voice-actions" style="margin-top:14px">
+      <button class="btn" id="voiceRetry" type="button">Take interview again</button>
+      <button class="btn primary" id="voiceDone" type="button">Back to practice</button>
+    </div>`;
+  panel.scrollTop = 0;
+  $("#voiceClose").addEventListener("click", stopVoiceSession);
+  $("#voiceDone").addEventListener("click", stopVoiceSession);
+  $("#voiceRetry").addEventListener("click", () => {
+    const { role, questions } = voiceState;
+    stopVoiceSession();
+    openVoiceInterview(role, questions);
+  });
 }
 
 /* ---------- aptitude ---------- */

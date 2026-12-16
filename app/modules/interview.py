@@ -25,3 +25,48 @@ def evaluate(question: str, expected: str, answer: str) -> dict:
     else:
         feedback.append("Read the core concept again, then answer with a definition and one example.")
     return {"score": score, "matched": matched, "missing": missing, "feedback": feedback}
+
+
+def build_report(items: list[dict]) -> dict:
+    """Summary of a full mock interview from the evaluated answers."""
+    scores = [item["score"] for item in items]
+    overall = round(sum(scores) / len(scores), 1)
+    strengths = [item["question"] for item in items if item["score"] >= 70]
+    improvements = [
+        {"question": item["question"], "score": item["score"], "missing": item.get("missing", [])}
+        for item in items if item["score"] < 70
+    ]
+    missing_points = []
+    for item in items:
+        for point in item.get("missing", []):
+            if point not in missing_points:
+                missing_points.append(point)
+
+    tips = []
+    if missing_points:
+        tips.append("Revise these points: " + ", ".join(missing_points[:8]) + ".")
+    short = sum(1 for item in items if len(item.get("answer", "").split()) < 15)
+    if short:
+        tips.append(f"{short} of your answers were short. Use two or three sentences and add one example.")
+    if improvements:
+        tips.append("Practise the weak questions again and say the missing points out loud.")
+    else:
+        tips.append("Keep this level. Try a harder role or a longer answer.")
+
+    if overall >= 80:
+        verdict = "Excellent. You are ready for this interview."
+    elif overall >= 60:
+        verdict = "Good job. You are close. Fix the weak answers to score higher."
+    elif overall >= 40:
+        verdict = "Keep practising. Focus on the missing points in each answer."
+    else:
+        verdict = "Start with the basics. Read the core concepts, then try again."
+
+    return {
+        "total": len(items),
+        "overall": overall,
+        "verdict": verdict,
+        "strengths": strengths,
+        "improvements": improvements,
+        "tips": tips,
+    }

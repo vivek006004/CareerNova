@@ -110,6 +110,11 @@ class AnswerIn(BaseModel):
     answer: str
 
 
+class InterviewReportIn(BaseModel):
+    role: str = ""
+    question_ids: list[int] = []
+
+
 class TestIn(BaseModel):
     answers: dict[int, int] = {}
     category: str | None = None
@@ -556,11 +561,21 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
 @app.get("/api/interview/questions")
 def interview_questions(role: str = "", user=Depends(current_user), conn=Depends(get_db)):
     rows = conn.execute(
-        "SELECT id, role, question FROM interview_questions WHERE role IN (?, 'General') "
-        "ORDER BY (role = ?) DESC, role, id",
-        (role or "", role or ""),
+        """SELECT iq.id, iq.role, iq.question, iq.expected_keywords,
+                  (SELECT MAX(ir.score) FROM interview_results ir
+                   WHERE ir.user_id = ? AND ir.question_id = iq.id) AS best_score
+           FROM interview_questions iq
+           WHERE iq.role IN (?, 'General')
+           ORDER BY (iq.role = ?) DESC, iq.role, iq.id""",
+        (user["id"], role or "", role or ""),
     ).fetchall()
-    return {"questions": [dict(r) for r in rows]}
+    return {"questions": [{
+        "id": r["id"],
+        "role": r["role"],
+        "question": r["question"],
+        "keywords": [k.strip() for k in r["expected_keywords"].split(",") if k.strip()],
+        "best_score": r["best_score"],
+    } for r in rows]}
 
 
 @app.post("/api/interview/answer")
@@ -588,6 +603,44 @@ def interview_history(user=Depends(current_user), conn=Depends(get_db)):
            WHERE ir.user_id = ? ORDER BY ir.id DESC LIMIT 20""", (user["id"],)
     ).fetchall()
     return {"history": [{**dict(r), "feedback": json.loads(r["feedback"])} for r in rows]}
+
+
+@app.post("/api/interview/report")
+def interview_report(payload: InterviewReportIn, user=Depends(current_user), conn=Depends(get_db)):
+    ids = list(dict.fromkeys(payload.question_ids))
+    if not ids:
+        raise HTTPException(400, "Answer at least one question first.")
+    marks = ",".join("?" for _ in ids)
+    questions = conn.execute(
+        f"SELECT * FROM interview_questions WHERE id IN ({marks})", tuple(ids)
+    ).fetchall()
+    order = {qid: i for i, qid in enumerate(ids)}
+    items = []
+    for row in sorted(questions, key=lambda r: order.get(r["id"], 0)):
+        result_row = conn.execute(
+            "SELECT * FROM interview_results WHERE user_id = ? AND question_id = ? "
+            "ORDER BY id DESC LIMIT 1", (user["id"], row["id"]),
+        ).fetchone()
+        if result_row is None:
+            continue
+        result = interview.evaluate(row["question"], row["expected_keywords"], result_row["answer"])
+        items.append({
+            "question_id": row["id"],
+            "role": row["role"],
+            "question": row["question"],
+            "answer": result_row["answer"],
+            "score": result["score"],
+            "feedback": result["feedback"],
+            "matched": result["matched"],
+            "missing": result["missing"],
+        })
+    if not items:
+        raise HTTPException(400, "Answer at least one question first.")
+    report = interview.build_report(items)
+    log_progress(conn, user["id"], "interview",
+                 f"Completed AI voice interview for {payload.role or 'General'} (score {report['overall']}).")
+    conn.commit()
+    return {**report, "role": payload.role, "items": items}
 
 
 # ---------- aptitude ----------
