@@ -29,7 +29,7 @@ if psycopg is not None:
 # Tables that have an auto number "id" column.
 TABLES_WITH_ID = {
     "users", "resumes", "resume_analysis", "interview_results",
-    "aptitude_results", "recommendations", "learning_progress",
+    "aptitude_results", "recommendations", "learning_progress", "saved_jobs",
 }
 
 # __PK__ and __TS__ differ between SQLite and PostgreSQL.
@@ -142,7 +142,10 @@ CREATE TABLE IF NOT EXISTS jobs (
     location TEXT NOT NULL,
     experience_months INTEGER NOT NULL,
     description TEXT NOT NULL,
-    skills TEXT NOT NULL
+    skills TEXT NOT NULL,
+    job_type TEXT NOT NULL DEFAULT 'Full-time',
+    work_mode TEXT NOT NULL DEFAULT 'On-site',
+    salary TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS recommendations (
     id __PK__,
@@ -152,6 +155,15 @@ CREATE TABLE IF NOT EXISTS recommendations (
     reason TEXT NOT NULL,
     created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS saved_jobs (
+    id __PK__,
+    user_id INTEGER NOT NULL,
+    job_id INTEGER NOT NULL,
+    created_at __TS__,
+    UNIQUE (user_id, job_id),
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+    FOREIGN KEY (job_id) REFERENCES jobs (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS learning_progress (
     id __PK__,
@@ -303,6 +315,7 @@ def init_db():
         _seed(conn)
         _sync_aptitude(conn)
         _sync_interview(conn)
+        _sync_jobs(conn)
         _ensure_admin(conn)
 
 
@@ -331,8 +344,9 @@ def _seed(conn):
         )
     if _count(conn, "jobs") == 0:
         conn.executemany(
-            "INSERT INTO jobs (title, company, location, experience_months, description, skills) VALUES (?, ?, ?, ?, ?, ?)",
-            [(t, c, l, e, d, json.dumps(s)) for t, c, l, e, d, s in JOBS],
+            "INSERT INTO jobs (title, company, location, experience_months, description, skills, "
+            "job_type, work_mode, salary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(t, c, l, e, d, json.dumps(s), jt, wm, sal) for t, c, l, e, d, s, jt, wm, sal in JOBS],
         )
 
 
@@ -344,6 +358,36 @@ def _table_columns(conn, table):
         ).fetchall()
         return {row[0] for row in rows}
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _sync_jobs(conn):
+    """Add job details and the new job listings to old and new databases."""
+    columns = _table_columns(conn, "jobs")
+    for name, definition in (
+        ("job_type", "TEXT NOT NULL DEFAULT 'Full-time'"),
+        ("work_mode", "TEXT NOT NULL DEFAULT 'On-site'"),
+        ("salary", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        if name not in columns:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+    existing = {
+        (row["title"], row["company"]): row["id"]
+        for row in conn.execute("SELECT id, title, company FROM jobs").fetchall()
+    }
+    for title, company, location, exp, desc, skills, job_type, work_mode, salary in JOBS:
+        key = (title, company)
+        if key in existing:
+            conn.execute(
+                "UPDATE jobs SET location = ?, experience_months = ?, description = ?, skills = ?, "
+                "job_type = ?, work_mode = ?, salary = ? WHERE id = ?",
+                (location, exp, desc, json.dumps(skills), job_type, work_mode, salary, existing[key]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO jobs (title, company, location, experience_months, description, skills, "
+                "job_type, work_mode, salary) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (title, company, location, exp, desc, json.dumps(skills), job_type, work_mode, salary),
+            )
 
 
 def _sync_interview(conn):

@@ -717,12 +717,20 @@ def aptitude_history(user=Depends(current_user), conn=Depends(get_db)):
 # ---------- jobs ----------
 
 @app.get("/api/jobs/recommend")
-def recommend_jobs(user=Depends(current_user), conn=Depends(get_db)):
+def recommend_jobs(q: str = "", location: str = "", work_mode: str = "",
+                   job_type: str = "", min_score: float = 0.0, limit: int = 5,
+                   user=Depends(current_user), conn=Depends(get_db)):
     profile = conn.execute("SELECT * FROM student_profile WHERE user_id = ?", (user["id"],)).fetchone()
     if profile is None:
         raise HTTPException(400, "Complete your profile first.")
+    limit = max(0, min(limit, 200))
     job_rows = conn.execute("SELECT * FROM jobs").fetchall()
-    results = jobs.recommend(profile, job_rows)
+    saved_ids = {row["job_id"] for row in conn.execute(
+        "SELECT job_id FROM saved_jobs WHERE user_id = ?", (user["id"],)).fetchall()}
+    results = jobs.recommend(
+        profile, job_rows, limit=limit, q=q, location=location, work_mode=work_mode,
+        job_type=job_type, min_score=min_score, saved_ids=saved_ids,
+    )
     conn.execute("DELETE FROM recommendations WHERE user_id = ?", (user["id"],))
     for item in results:
         conn.execute(
@@ -731,7 +739,61 @@ def recommend_jobs(user=Depends(current_user), conn=Depends(get_db)):
         )
     log_progress(conn, user["id"], "jobs", f"Viewed {len(results)} job recommendations.")
     conn.commit()
-    return {"recommendations": results}
+    return {"recommendations": results, "total_jobs": len(job_rows)}
+
+
+@app.get("/api/jobs/search")
+def search_jobs(q: str = "", location: str = "", work_mode: str = "",
+                job_type: str = "", sort: str = "experience", limit: int = 50,
+                user=Depends(current_user), conn=Depends(get_db)):
+    limit = max(0, min(limit, 200))
+    job_rows = conn.execute("SELECT * FROM jobs").fetchall()
+    saved_ids = {row["job_id"] for row in conn.execute(
+        "SELECT job_id FROM saved_jobs WHERE user_id = ?", (user["id"],)).fetchall()}
+    found = jobs.search_jobs(
+        job_rows, q=q, location=location, work_mode=work_mode, job_type=job_type,
+        sort=sort, limit=0, saved_ids=saved_ids,
+    )
+    return {
+        "jobs": found[:limit] if limit > 0 else found,
+        "total": len(found),
+        "total_jobs": len(job_rows),
+        "locations": sorted({row["location"] for row in job_rows if row["location"]}),
+        "work_modes": jobs.WORK_MODES,
+        "job_types": jobs.JOB_TYPES,
+    }
+
+
+@app.get("/api/jobs/saved")
+def saved_jobs(user=Depends(current_user), conn=Depends(get_db)):
+    rows = conn.execute(
+        """SELECT j.*, s.created_at AS saved_at FROM saved_jobs s
+           JOIN jobs j ON j.id = s.job_id
+           WHERE s.user_id = ? ORDER BY s.id DESC""",
+        (user["id"],),
+    ).fetchall()
+    return {"jobs": [{**jobs.job_public(row, saved=True), "saved_at": row["saved_at"]} for row in rows]}
+
+
+@app.post("/api/jobs/{job_id}/save")
+def toggle_saved_job(job_id: int, user=Depends(current_user), conn=Depends(get_db)):
+    job = conn.execute("SELECT id, title FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if job is None:
+        raise HTTPException(404, "Job not found.")
+    existing = conn.execute(
+        "SELECT id FROM saved_jobs WHERE user_id = ? AND job_id = ?", (user["id"], job_id)
+    ).fetchone()
+    if existing:
+        conn.execute("DELETE FROM saved_jobs WHERE id = ?", (existing["id"],))
+        saved = False
+    else:
+        conn.execute(
+            "INSERT INTO saved_jobs (user_id, job_id) VALUES (?, ?)", (user["id"], job_id)
+        )
+        log_progress(conn, user["id"], "jobs", f"Saved job: {job['title']}.")
+        saved = True
+    conn.commit()
+    return {"job_id": job_id, "saved": saved}
 
 
 # ---------- skill gap ----------
@@ -770,6 +832,9 @@ def dashboard(user=Depends(current_user), conn=Depends(get_db)):
         "SELECT activity, detail, created_at FROM learning_progress WHERE user_id = ? ORDER BY id DESC LIMIT 12",
         (uid,),
     ).fetchall()
+    saved_jobs_count = conn.execute(
+        "SELECT COUNT(*) FROM saved_jobs WHERE user_id = ?", (uid,)
+    ).fetchone()[0]
     return {
         "resume_analyses": analyses["c"],
         "average_resume_score": round(analyses["avg"], 1),
@@ -777,6 +842,7 @@ def dashboard(user=Depends(current_user), conn=Depends(get_db)):
         "average_interview_score": round(interviews["avg"], 1),
         "aptitude_tests": tests["c"],
         "average_aptitude_percent": round(tests["avg"], 1),
+        "saved_jobs": saved_jobs_count,
         "activity": [dict(r) for r in progress],
     }
 

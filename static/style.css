@@ -117,6 +117,14 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: upp
   border: 1px solid var(--accent); padding: 12px 18px; border-radius: 10px; font-size: 14px;
 }
 
+/* jobs */
+.job-filters label { flex: 1 1 160px; }
+.job-card { margin-bottom: 12px; }
+.job-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.job-actions { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.job-score { display: grid; gap: 4px; justify-items: end; text-align: right; }
+.job-score b { font-size: 22px; }
+
 .rowset { display: grid; gap: 8px; margin-bottom: 8px; }
 .rowset .line { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 

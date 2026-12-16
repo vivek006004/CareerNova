@@ -296,6 +296,7 @@ async function renderDashboard() {
       <div class="stat"><span class="muted">Resume analyses</span><b>${d.resume_analyses}</b><span class="muted">avg score ${d.average_resume_score}</span></div>
       <div class="stat"><span class="muted">Interview answers</span><b>${d.interview_answers}</b><span class="muted">avg score ${d.average_interview_score}</span></div>
       <div class="stat"><span class="muted">Aptitude tests</span><b>${d.aptitude_tests}</b><span class="muted">avg ${d.average_aptitude_percent}%</span></div>
+      <div class="stat"><span class="muted">Saved jobs</span><b>${d.saved_jobs}</b><span class="muted">in your job list</span></div>
     </div>
     <div class="card">
       <h3 style="margin-top:0">Recent activity</h3>
@@ -320,7 +321,7 @@ async function renderProfile() {
       <div>
         <div id="skillChips" style="margin-bottom:8px"></div>
         <div class="row">
-          <label>Skill<select id="skillName">${state.roles.flatMap(r => r.skills).filter((v, i, a) => a.indexOf(v) === i).map(s => `<option>${esc(s)}</option>`).join("")}</select></label>
+          <label>Skill<select id="skillName">${[...new Set([...state.roles.flatMap(r => r.skills), "Communication", "Problem Solving", "Flutter"])].map(s => `<option>${esc(s)}</option>`).join("")}</select></label>
           <label>Level<select id="skillLevel"><option value="0">Not learned</option><option value="1" selected>Needs improvement</option><option value="2">Learned</option></select></label>
           <button class="btn" id="addSkill" type="button">Add skill</button>
         </div>
@@ -1297,31 +1298,157 @@ async function renderAptitude() {
 
 /* ---------- jobs ---------- */
 
+const jobState = { recs: [], all: [], saved: [], tab: "rec", recError: "" };
+
+function jobCard(j, opts = {}) {
+  const id = j.job_id ?? j.id;
+  const saved = opts.saved;
+  const score = opts.showScore && j.score !== undefined;
+  const scoreColor = j.score >= 75 ? "good" : j.score >= 50 ? "" : "bad";
+  return `<div class="card job-card">
+    <div class="job-head">
+      <div>
+        <b>${esc(j.title)}</b> · ${esc(j.company)}
+        <div class="muted">${esc(j.location)} · ${esc(j.work_mode || "")} · ${esc(j.job_type || "")} · ${j.experience_months} months experience${j.salary ? " · " + esc(j.salary) : ""}</div>
+      </div>
+      <div class="job-actions">
+        ${score ? `<div class="job-score"><b>${j.score}%</b><span class="chip ${scoreColor}">${esc(j.level || "")}</span></div>` : ""}
+        <button class="btn small ${saved ? "" : "ghost"}" type="button" data-save="${id}">${saved ? "Saved" : "Save job"}</button>
+      </div>
+    </div>
+    ${score ? `<div class="bar"><div style="width:${j.score}%"></div></div>` : ""}
+    <p class="muted" style="margin:8px 0 6px">${esc(j.description || "")}</p>
+    ${score ? `<p style="margin:4px 0">${esc(j.reason || "")}</p>
+      <p><b>Skills matched:</b> ${chips(j.matched_skills, "good")}</p>
+      <p><b>Skills to learn:</b> ${chips(j.missing_skills, "bad")}</p>`
+      : `<p><b>Skills:</b> ${chips(j.skills || [])}</p>`}
+  </div>`;
+}
+
+function jobFiltered(list, opts) {
+  const q = ($("#jobQ")?.value || "").trim().toLowerCase();
+  const loc = $("#jobLoc")?.value || "";
+  const mode = $("#jobMode")?.value || "";
+  const type = $("#jobType")?.value || "";
+  const sort = $("#jobSort")?.value || "match";
+  const out = list.filter(j => {
+    const hay = [j.title, j.company, j.location, j.description, ...(j.skills || []),
+      ...(j.matched_skills || []), ...(j.missing_skills || [])].join(" ").toLowerCase();
+    if (q && !q.split(/\s+/).every(w => hay.includes(w))) return false;
+    if (loc) {
+      const inLoc = (j.location || "").toLowerCase().includes(loc.toLowerCase());
+      if (!inLoc && !(loc === "Remote" && j.work_mode === "Remote")) return false;
+    }
+    if (mode && j.work_mode !== mode) return false;
+    if (type && j.job_type !== type) return false;
+    return true;
+  });
+  if (sort === "experience") out.sort((a, b) => a.experience_months - b.experience_months || a.title.localeCompare(b.title));
+  else if (sort === "company") out.sort((a, b) => a.company.localeCompare(b.company) || a.title.localeCompare(b.title));
+  else if (opts.score) out.sort((a, b) => b.score - a.score);
+  else out.sort((a, b) => a.experience_months - b.experience_months || a.title.localeCompare(b.title));
+  return out;
+}
+
+function drawJobs() {
+  const out = $("#jobOut");
+  if (!out) return;
+  const savedIds = new Set(jobState.saved.map(j => j.id));
+  const base = jobState.tab === "rec" ? jobState.recs
+    : jobState.tab === "saved" ? jobState.saved : jobState.all;
+  const list = jobFiltered(base, { score: jobState.tab === "rec" });
+  const stats = $("#jobStats");
+  if (stats) {
+    const strong = jobState.recs.filter(j => j.score >= 75).length;
+    const top = jobState.recs[0];
+    stats.innerHTML = `
+      <div class="stat"><span class="muted">Jobs found</span><b>${jobState.all.length}</b><span class="muted">${jobState.recs.length} matched to your profile</span></div>
+      <div class="stat"><span class="muted">Strong matches</span><b>${strong}</b><span class="muted">score 75% or more</span></div>
+      <div class="stat"><span class="muted">Saved jobs</span><b>${jobState.saved.length}</b><span class="muted">${top ? "Top pick: " + esc(top.title) : "Save jobs to apply later"}</span></div>`;
+  }
+  if (!list.length) {
+    if (jobState.tab === "rec") {
+      out.innerHTML = `<p class="muted">${jobState.recError ? esc(jobState.recError) : "No jobs match these filters."}</p>`;
+    } else if (jobState.tab === "saved" && !jobState.saved.length) {
+      out.innerHTML = '<p class="muted">No saved jobs yet. Press "Save job" on any job to keep it here.</p>';
+    } else {
+      out.innerHTML = '<p class="muted">No jobs match these filters. Clear the search or change the filters.</p>';
+    }
+    return;
+  }
+  out.innerHTML = `<p class="muted" style="margin-bottom:10px">Showing ${list.length} of ${base.length} jobs.</p>` +
+    list.map(j => jobCard(j, { saved: savedIds.has(j.job_id ?? j.id), showScore: jobState.tab === "rec" })).join("");
+  out.querySelectorAll("[data-save]").forEach(btn => btn.addEventListener("click", () => toggleJobSave(Number(btn.dataset.save))));
+}
+
+async function toggleJobSave(jobId) {
+  try {
+    const res = await api(`/jobs/${jobId}/save`, { method: "POST" });
+    if (res.saved) {
+      const found = jobState.recs.find(j => j.job_id === jobId) || jobState.all.find(j => j.id === jobId);
+      if (found && !jobState.saved.some(j => j.id === jobId)) {
+        jobState.saved.unshift({ ...found, id: jobId, saved: true });
+      }
+    } else {
+      jobState.saved = jobState.saved.filter(j => j.id !== jobId);
+    }
+    jobState.recs.forEach(j => { if (j.job_id === jobId) j.saved = res.saved; });
+    jobState.all.forEach(j => { if (j.id === jobId) j.saved = res.saved; });
+    toast(res.saved ? "Job saved." : "Job removed from saved jobs.");
+    drawJobs();
+  } catch (err) { toast(err.message, true); }
+}
+
 async function renderJobs() {
+  const p = state.profile;
   view().innerHTML = `
     <h2>Job recommendations</h2>
-    <p class="section-note">Matches are based on your profile, skills and target role.</p>
-    <div class="card">
-      <button class="btn primary" id="loadJobs" type="button">Find my matches</button>
-      <span class="muted" style="margin-left:10px">Target role: ${esc(state.profile.target_role || "not set")}</span>
+    <p class="section-note">Matches use your profile, skills and target role. Search all jobs, filter them and save the ones you like.</p>
+    <div class="stats" id="jobStats"></div>
+    <div class="card stack">
+      <div class="row job-filters">
+        <label>Search jobs<input id="jobQ" placeholder="Title, company or skill" /></label>
+        <label>Location<select id="jobLoc"><option value="">All locations</option></select></label>
+        <label>Work mode<select id="jobMode"><option value="">All modes</option><option>Remote</option><option>Hybrid</option><option>On-site</option></select></label>
+        <label>Job type<select id="jobType"><option value="">All types</option><option>Full-time</option><option>Internship</option></select></label>
+        <label>Sort<select id="jobSort"><option value="match">Best match</option><option value="experience">Experience: low to high</option><option value="company">Company A to Z</option></select></label>
+      </div>
+      <div class="tabs" style="margin:0">
+        <button class="tab active" type="button" data-jtab="rec">Recommended</button>
+        <button class="tab" type="button" data-jtab="all">All jobs</button>
+        <button class="tab" type="button" data-jtab="saved">Saved jobs</button>
+      </div>
+      <div class="muted">Target role: ${esc(p.target_role || "not set")} · Skills: ${Object.keys(p.skills || {}).length}</div>
     </div>
-    <div id="jobOut" style="margin-top:16px"></div>`;
-  $("#loadJobs").addEventListener("click", async () => {
-    try {
-      const { recommendations } = await api("/jobs/recommend");
-      $("#jobOut").innerHTML = recommendations.length
-        ? recommendations.map(j => `<div class="card" style="margin-bottom:12px">
-            <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-              <div><b>${esc(j.title)}</b> · ${esc(j.company)}<div class="muted">${esc(j.location)} · ${j.experience_months} months experience</div></div>
-              <div style="font-size:22px;font-weight:700">${j.score}%</div>
-            </div>
-            <p style="margin:10px 0 4px">${esc(j.reason)}</p>
-            <p><b>You have:</b> ${chips(j.matched_skills, "good")}</p>
-            <p><b>Learn:</b> ${chips(j.missing_skills, "bad")}</p>
-          </div>`).join("")
-        : '<p class="muted">Complete your profile and skills to get matches.</p>';
-    } catch (err) { toast(err.message, true); }
+    <div id="jobOut" style="margin-top:16px"><p class="muted">Loading jobs...</p></div>`;
+
+  ["jobQ", "jobLoc", "jobMode", "jobType", "jobSort"].forEach(id => {
+    $("#" + id).addEventListener(id === "jobQ" ? "input" : "change", drawJobs);
   });
+  view().querySelectorAll("[data-jtab]").forEach(btn => btn.addEventListener("click", () => {
+    jobState.tab = btn.dataset.jtab;
+    view().querySelectorAll("[data-jtab]").forEach(b => b.classList.toggle("active", b === btn));
+    drawJobs();
+  }));
+
+  try {
+    const [recData, searchData, savedData] = await Promise.all([
+      api("/jobs/recommend?limit=200").catch(err => ({ recommendations: [], error: err.message })),
+      api("/jobs/search?limit=200"),
+      api("/jobs/saved"),
+    ]);
+    jobState.recs = recData.recommendations || [];
+    jobState.recError = recData.error || "";
+    jobState.all = searchData.jobs || [];
+    jobState.saved = savedData.jobs || [];
+    jobState.tab = jobState.recs.length ? "rec" : "all";
+    view().querySelectorAll("[data-jtab]").forEach(b => b.classList.toggle("active", b.dataset.jtab === jobState.tab));
+    const locs = [...new Set([...jobState.all.map(j => j.location), ...jobState.recs.map(j => j.location)].filter(Boolean))].sort();
+    $("#jobLoc").innerHTML = '<option value="">All locations</option>' + locs.map(l => `<option>${esc(l)}</option>`).join("");
+    drawJobs();
+  } catch (err) {
+    $("#jobOut").innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
 }
 
 /* ---------- skill gap ---------- */
