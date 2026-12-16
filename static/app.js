@@ -69,8 +69,16 @@ function hideAuthMessages() {
   $("#authInfo").classList.add("hidden");
 }
 
+function hidePhoneForm() {
+  const phone = $("#phoneForm");
+  if (phone) phone.classList.add("hidden");
+  const tabs = $("#authTabs");
+  if (tabs) tabs.classList.remove("hidden");
+}
+
 function showLoginForm(email = "") {
   document.querySelectorAll("[data-auth]").forEach(b => b.classList.toggle("active", b.dataset.auth === "login"));
+  hidePhoneForm();
   $("#forgotForm").classList.add("hidden");
   $("#registerForm").classList.add("hidden");
   $("#loginForm").classList.remove("hidden");
@@ -79,6 +87,7 @@ function showLoginForm(email = "") {
 
 document.querySelectorAll("[data-auth]").forEach(btn => btn.addEventListener("click", () => {
   document.querySelectorAll("[data-auth]").forEach(b => b.classList.toggle("active", b === btn));
+  hidePhoneForm();
   $("#loginForm").classList.toggle("hidden", btn.dataset.auth !== "login");
   $("#registerForm").classList.toggle("hidden", btn.dataset.auth !== "register");
   $("#forgotForm").classList.add("hidden");
@@ -87,6 +96,7 @@ document.querySelectorAll("[data-auth]").forEach(btn => btn.addEventListener("cl
 
 $("#forgotLink").addEventListener("click", () => {
   document.querySelectorAll("[data-auth]").forEach(b => b.classList.remove("active"));
+  hidePhoneForm();
   $("#loginForm").classList.add("hidden");
   $("#registerForm").classList.add("hidden");
   $("#forgotForm").classList.remove("hidden");
@@ -128,6 +138,71 @@ $("#forgotForm").addEventListener("submit", async e => {
   } catch (err) { showAuthError(err.message); }
 });
 
+/* ---------- login with Google, Apple and phone ---------- */
+
+const AUTH_ERRORS = {
+  google_not_set: "Google login is not set up yet. Add CN_GOOGLE_CLIENT_ID and CN_GOOGLE_CLIENT_SECRET in .env, then restart the server. See README.",
+  apple_not_set: "Apple login is not set up yet. Add the CN_APPLE_* keys in .env, then restart the server. See README.",
+  google_cancelled: "Google login was cancelled. Please try again.",
+  apple_cancelled: "Apple login was cancelled. Please try again.",
+  google_failed: "Google login did not work. Please try again.",
+  apple_failed: "Apple login did not work. Please try again.",
+  state: "This login link is old or was used. Please try again.",
+};
+
+let socialProviders = { google: false, apple: false, phone: true, sms: false };
+
+async function loadProviders() {
+  try { socialProviders = await api("/auth/providers"); } catch (_) { /* keep the defaults */ }
+}
+
+function startOAuth(provider) {
+  const label = provider === "google" ? "Google" : "Apple";
+  if (!socialProviders[provider]) {
+    showAuthError(`${label} login is not set up yet. Add the ${provider === "google" ? "CN_GOOGLE_*" : "CN_APPLE_*"} keys in .env and restart the server. See README.`);
+    return;
+  }
+  location.href = `/api/auth/${provider}/start`;
+}
+
+$("#googleBtn").addEventListener("click", () => startOAuth("google"));
+$("#appleBtn").addEventListener("click", () => startOAuth("apple"));
+
+$("#phoneBtn").addEventListener("click", () => {
+  document.querySelectorAll("[data-auth]").forEach(b => b.classList.remove("active"));
+  ["#loginForm", "#registerForm", "#forgotForm"].forEach(s => $(s).classList.add("hidden"));
+  $("#authTabs").classList.add("hidden");
+  $("#phoneForm").classList.remove("hidden");
+  $("#phoneForm").reset();
+  $("#phoneStep2").classList.add("hidden");
+  $("#phoneSubmit").textContent = "Send code";
+  $("#phoneNote").textContent = "Type your phone number with the country code. We will send you a 6-digit code.";
+  hideAuthMessages();
+});
+
+$("#phoneBack").addEventListener("click", () => { showLoginForm(); hideAuthMessages(); });
+
+$("#phoneForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const step2 = !$("#phoneStep2").classList.contains("hidden");
+  try {
+    if (!step2) {
+      const data = await api("/auth/phone/start", { method: "POST", body: { phone: String(f.get("phone") || "").trim() } });
+      $("#phoneStored").value = data.phone;
+      $("#phoneStep2").classList.remove("hidden");
+      $("#phoneSubmit").textContent = "Verify and log in";
+      $("#phoneNote").textContent = "Type the 6-digit code we sent. In local mode, the code shows in the server window.";
+      showAuthInfo(data.message);
+      return;
+    }
+    const code = String(f.get("code") || "").trim();
+    if (code.length !== 6) return showAuthError("Type the 6-digit code.");
+    const data = await api("/auth/phone/verify", { method: "POST", body: { phone: $("#phoneStored").value, code } });
+    await startSession(data.token, data.name);
+  } catch (err) { showAuthError(err.message); }
+});
+
 $("#logoutBtn").addEventListener("click", () => logout());
 
 function logout() {
@@ -135,9 +210,13 @@ function logout() {
   localStorage.removeItem("cn_token");
   state.token = null; state.user = null;
   $("#appView").classList.add("hidden");
+  $("#landingView").classList.remove("hidden");
   $("#authView").classList.remove("hidden");
   $("#logoutBtn").classList.add("hidden");
   $("#userLabel").textContent = "";
+  showLoginForm();
+  hideAuthMessages();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 /* ---------- session ---------- */
@@ -154,7 +233,7 @@ async function boot() {
   const { roles } = await api("/roles");
   state.roles = roles;
   state.profile = await api("/profile");
-  $("#authView").classList.add("hidden");
+  $("#landingView").classList.add("hidden");
   $("#appView").classList.remove("hidden");
   $("#logoutBtn").classList.remove("hidden");
   $("#userLabel").textContent = state.user.role === "admin" ? state.user.name + " (admin)" : state.user.name;
@@ -838,9 +917,87 @@ async function saveProfileTarget() {
   state.profile = await api("/profile");
 }
 
+/* ---------- landing page animations ---------- */
+
+function scrollToAuth(focusSelector) {
+  const card = $("#authView");
+  if (!card) return;
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  if (!focusSelector) return;
+  setTimeout(() => { const el = $(focusSelector); if (el) el.focus({ preventScroll: true }); }, 550);
+}
+
+$("#ctaStart").addEventListener("click", () => {
+  document.querySelectorAll("[data-auth]").forEach(b => b.classList.toggle("active", b.dataset.auth === "register"));
+  hidePhoneForm();
+  $("#loginForm").classList.add("hidden");
+  $("#forgotForm").classList.add("hidden");
+  $("#registerForm").classList.remove("hidden");
+  hideAuthMessages();
+  scrollToAuth("#registerForm [name=name]");
+});
+
+$("#ctaLogin").addEventListener("click", () => {
+  showLoginForm();
+  hideAuthMessages();
+  scrollToAuth("#loginForm [name=email]");
+});
+
+function initLanding() {
+  const typed = $("#typeWord");
+  const words = ["resume.", "interviews.", "aptitude tests.", "job matches.", "skill plan."];
+  if (typed) {
+    let w = 0, ch = 0, back = false;
+    (function tick() {
+      const word = words[w];
+      ch += back ? -1 : 1;
+      typed.textContent = word.slice(0, ch);
+      let wait = back ? 45 : 95;
+      if (!back && ch === word.length) { back = true; wait = 1400; }
+      else if (back && ch === 0) { back = false; w = (w + 1) % words.length; wait = 260; }
+      setTimeout(tick, wait);
+    })();
+  }
+
+  const counters = document.querySelectorAll("[data-count]");
+  counters.forEach(el => {
+    const target = Number(el.dataset.count) || 0;
+    const start = performance.now();
+    const run = now => {
+      const p = Math.min(1, (now - start) / 1200);
+      el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(run);
+    };
+    requestAnimationFrame(run);
+  });
+
+  const items = document.querySelectorAll(".reveal");
+  if (!("IntersectionObserver" in window)) {
+    items.forEach(el => el.classList.add("in"));
+    return;
+  }
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) { entry.target.classList.add("in"); io.unobserve(entry.target); }
+    });
+  }, { threshold: 0.12 });
+  items.forEach(el => io.observe(el));
+}
+
 /* ---------- boot ---------- */
 
 (async () => {
+  initLanding();
+  loadProviders();
+  const params = new URLSearchParams(location.search);
+  const oauthToken = params.get("oauth_token");
+  const authError = params.get("auth_error");
+  if (oauthToken || authError) history.replaceState(null, "", location.pathname);
+  if (oauthToken) {
+    try { await startSession(oauthToken); return; }
+    catch (_) { localStorage.removeItem("cn_token"); state.token = null; showLoginForm(); showAuthError("Login did not work. Please try again."); }
+  }
+  if (authError) showAuthError(AUTH_ERRORS[authError] || "Login did not work. Please try again.");
   if (!state.token) return;
   try { await boot(); } catch (_) { localStorage.removeItem("cn_token"); state.token = null; }
 })();

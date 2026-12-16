@@ -121,6 +121,55 @@ Port 465 uses SSL. Port 587 uses STARTTLS and falls back to 465 if port 587 is
 blocked. If the code does not arrive, check the spam folder and the server
 window for the `[CareerNova]` lines.
 
+## Front page and login with Google, Apple and phone
+
+The first page is a landing page for the app. It has an animated background,
+a typing text line, moving cards, feature cards, a short "How it works"
+section, and then the login card. Press **Start free** or **I have an account**
+to move to the login card.
+
+The login card has three more ways to log in, plus email:
+
+- **Phone number**: works now. Without SMS keys, the 6-digit code shows in the
+  server window (local mode). The code works for 10 minutes and allows 5 tries.
+  A phone login makes a student account with the email
+  `phone-<number>@phone.careernova.ai` and the name `Phone user <last 4 digits>`.
+- **Google**: needs keys from Google Cloud Console (free).
+- **Apple**: needs a paid Apple Developer account and a Sign in with Apple key.
+
+Set `CN_PUBLIC_URL` to your site address (for example
+`https://careernova.onrender.com`, or `http://127.0.0.1:8000` on your computer).
+It is used to build the callback links.
+
+### Set up Google login
+
+1. Open https://console.cloud.google.com and pick or make a project.
+2. Open **APIs & Services > OAuth consent screen** and fill the basic fields.
+3. Open **Credentials > Create credentials > OAuth client ID > Web application**.
+4. Add the redirect URI: `https://your-site/api/auth/google/callback`
+   (or `http://127.0.0.1:8000/api/auth/google/callback` for local tests).
+5. Copy the client ID and client secret into `.env`:
+   `CN_GOOGLE_CLIENT_ID=...` and `CN_GOOGLE_CLIENT_SECRET=...`.
+6. Restart the server.
+
+### Set up Apple login
+
+1. In your Apple Developer account, make a **Services ID** for Sign in with Apple.
+2. Add the return URL: `https://your-site/api/auth/apple/callback`.
+3. Make a key with **Sign in with Apple** turned on. Download the `.p8` file.
+4. Fill in `.env`: `CN_APPLE_CLIENT_ID` (the Services ID), `CN_APPLE_TEAM_ID`,
+   `CN_APPLE_KEY_ID` (the key name), and `CN_APPLE_PRIVATE_KEY_PATH` (the `.p8` file).
+5. Restart the server.
+
+### Set up SMS for phone login (Twilio)
+
+1. Make a Twilio account and get an account SID, auth token and a phone number.
+2. Fill in `.env`: `CN_TWILIO_ACCOUNT_SID`, `CN_TWILIO_AUTH_TOKEN`, `CN_TWILIO_FROM`.
+3. Restart the server. Without these keys, the code shows in the server window.
+
+Google and Apple login is not in the phone app (Kivy) yet. It works on the web
+page only.
+
 ## Test it
 
 ## Test it

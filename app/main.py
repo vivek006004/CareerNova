@@ -4,12 +4,12 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 
-from . import db, notify, security
+from . import db, notify, security, social_auth
 from .modules import aptitude, interview, jobs, resume, skillgap
 from .seed_data import ROLES
 
@@ -119,6 +119,15 @@ class SkillGapIn(BaseModel):
     target_role: str = ""
 
 
+class PhoneStartIn(BaseModel):
+    phone: str = Field(min_length=5, max_length=30)
+
+
+class PhoneVerifyIn(BaseModel):
+    phone: str = Field(min_length=5, max_length=30)
+    code: str = Field(min_length=4, max_length=10)
+
+
 # ---------- auth ----------
 
 @app.post("/api/register")
@@ -219,6 +228,194 @@ def reset_password(payload: ResetIn, conn=Depends(get_db)):
     conn.execute("DELETE FROM tokens WHERE user_id = ?", (user["id"],))
     conn.commit()
     return {"ok": True, "message": "Password changed. Log in with your new password."}
+
+
+# ---------- login with Google, Apple and phone ----------
+
+PHONE_CODE_MINUTES = 10
+PHONE_MAX_TRIES = 5
+STATE_MINUTES = 10
+
+
+def _issue_token(conn, user_id):
+    token = security.new_token()
+    conn.execute("INSERT INTO tokens (token, user_id) VALUES (?, ?)", (token, user_id))
+    return token
+
+
+def _find_or_create_user(conn, email, name):
+    """Find the account for this email, or make a new student account."""
+    row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    if row is not None:
+        return row
+    # Social and phone users have no password. Store a random one they never see.
+    hidden = security.hash_password(security.new_token())
+    try:
+        cur = conn.execute(
+            "INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
+            (name, email, hidden),
+        )
+    except db.IntegrityError:
+        return conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    user_id = cur.lastrowid
+    conn.execute("INSERT INTO student_profile (user_id) VALUES (?)", (user_id,))
+    conn.commit()
+    return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def _now_text():
+    return utc_now().isoformat(sep=" ", timespec="seconds")
+
+
+def _save_state(conn, provider):
+    state = social_auth.random_state()
+    expires = (utc_now() + timedelta(minutes=STATE_MINUTES)).isoformat(sep=" ", timespec="seconds")
+    conn.execute("DELETE FROM oauth_states WHERE expires_at < ?", (_now_text(),))
+    conn.execute("INSERT INTO oauth_states (state, provider, expires_at) VALUES (?, ?, ?)", (state, provider, expires))
+    conn.commit()
+    return state
+
+
+def _check_state(conn, state, provider):
+    """One-time check that the login reply matches a login we started."""
+    row = conn.execute(
+        "SELECT * FROM oauth_states WHERE state = ? AND provider = ?", (state, provider)
+    ).fetchone()
+    if row is None:
+        return False
+    conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
+    conn.commit()
+    return str(row["expires_at"]) >= _now_text()
+
+
+def _login_redirect(token):
+    return RedirectResponse(f"{social_auth.public_url()}/?oauth_token={token}", status_code=302)
+
+
+def _login_failed(code):
+    return RedirectResponse(f"{social_auth.public_url()}/?auth_error={code}", status_code=302)
+
+
+@app.get("/api/auth/providers")
+def auth_providers():
+    return social_auth.providers()
+
+
+@app.get("/api/auth/google/start")
+def google_start(conn=Depends(get_db)):
+    if not social_auth.google_configured():
+        return _login_failed("google_not_set")
+    return RedirectResponse(social_auth.google_auth_url(_save_state(conn, "google")), status_code=302)
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(code: str = "", state: str = "", error: str = "", conn=Depends(get_db)):
+    if error or not code:
+        return _login_failed("google_cancelled")
+    if not social_auth.google_configured():
+        return _login_failed("google_not_set")
+    if not _check_state(conn, state, "google"):
+        return _login_failed("state")
+    try:
+        email, name = social_auth.google_user(code)
+    except Exception as exc:
+        print(f"[CareerNova] Google login failed: {exc}")
+        return _login_failed("google_failed")
+    user = _find_or_create_user(conn, email, name)
+    token = _issue_token(conn, user["id"])
+    log_progress(conn, user["id"], "login", "Google login")
+    conn.commit()
+    return _login_redirect(token)
+
+
+@app.get("/api/auth/apple/start")
+def apple_start(conn=Depends(get_db)):
+    if not social_auth.apple_configured():
+        return _login_failed("apple_not_set")
+    return RedirectResponse(social_auth.apple_auth_url(_save_state(conn, "apple")), status_code=302)
+
+
+@app.post("/api/auth/apple/callback")
+def apple_callback(state: str = Form(""), id_token: str = Form(""), user: str = Form(""),
+                   error: str = Form(""), conn=Depends(get_db)):
+    if error or not id_token:
+        return _login_failed("apple_cancelled")
+    if not social_auth.apple_configured():
+        return _login_failed("apple_not_set")
+    if not _check_state(conn, state, "apple"):
+        return _login_failed("state")
+    try:
+        email, name = social_auth.apple_user(id_token)
+    except Exception as exc:
+        print(f"[CareerNova] Apple login failed: {exc}")
+        return _login_failed("apple_failed")
+    # Apple sends the person's name only on the first login, as JSON text.
+    if user:
+        try:
+            full = (json.loads(user).get("name") or {})
+            shown = " ".join(p for p in [full.get("firstName"), full.get("lastName")] if p).strip()
+            if shown:
+                name = shown
+        except Exception:
+            pass
+    account = _find_or_create_user(conn, email, name)
+    token = _issue_token(conn, account["id"])
+    log_progress(conn, account["id"], "login", "Apple login")
+    conn.commit()
+    return _login_redirect(token)
+
+
+@app.post("/api/auth/phone/start")
+def phone_start(payload: PhoneStartIn, conn=Depends(get_db)):
+    try:
+        phone = social_auth.normalize_phone(payload.phone)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    code = security.new_reset_code()
+    expires = (utc_now() + timedelta(minutes=PHONE_CODE_MINUTES)).isoformat(sep=" ", timespec="seconds")
+    conn.execute(
+        """INSERT INTO phone_codes (phone, code_hash, expires_at, attempts, created_at)
+           VALUES (?, ?, ?, 0, CURRENT_TIMESTAMP)
+           ON CONFLICT(phone) DO UPDATE SET code_hash=excluded.code_hash,
+             expires_at=excluded.expires_at, attempts=0, created_at=CURRENT_TIMESTAMP""",
+        (phone, security.hash_password(code), expires),
+    )
+    conn.commit()
+    delivery, error = social_auth.send_sms_code(phone, code, PHONE_CODE_MINUTES)
+    if delivery == "sms":
+        message = f"We sent a 6-digit code to {phone}. It works for {PHONE_CODE_MINUTES} minutes."
+    elif error:
+        message = f"{error} The code is in the server window instead."
+    else:
+        message = f"SMS is not set up, so the code is in the server window. It works for {PHONE_CODE_MINUTES} minutes."
+    return {"ok": True, "delivery": delivery, "message": message, "phone": phone}
+
+
+@app.post("/api/auth/phone/verify")
+def phone_verify(payload: PhoneVerifyIn, conn=Depends(get_db)):
+    try:
+        phone = social_auth.normalize_phone(payload.phone)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    row = conn.execute("SELECT * FROM phone_codes WHERE phone = ?", (phone,)).fetchone()
+    if row is None:
+        raise HTTPException(400, "Press 'Send code' first.")
+    if row["attempts"] >= PHONE_MAX_TRIES:
+        raise HTTPException(429, "Too many wrong codes. Ask for a new code.")
+    if str(row["expires_at"]) < _now_text():
+        raise HTTPException(400, "This code is old. Ask for a new code.")
+    if not security.verify_password(payload.code.strip(), row["code_hash"]):
+        conn.execute("UPDATE phone_codes SET attempts = attempts + 1 WHERE phone = ?", (phone,))
+        conn.commit()
+        raise HTTPException(400, "Wrong code. Check the digits and try again.")
+    conn.execute("DELETE FROM phone_codes WHERE phone = ?", (phone,))
+    email = f"phone-{phone.lstrip('+')}@phone.careernova.ai"
+    name = "Phone user " + phone[-4:]
+    user = _find_or_create_user(conn, email, name)
+    token = _issue_token(conn, user["id"])
+    log_progress(conn, user["id"], "login", "Phone login")
+    conn.commit()
+    return {"token": token, "name": user["name"], "role": user["role"]}
 
 
 @app.post("/api/logout")

@@ -6,3 +6,4 @@ pypdf
 python-multipart
 email-validator
 psycopg[binary]>=3.2
+PyJWT[crypto]

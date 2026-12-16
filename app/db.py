@@ -56,6 +56,19 @@ CREATE TABLE IF NOT EXISTS password_resets (
     created_at __TS__,
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS oauth_states (
+    state TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at __TS__
+);
+CREATE TABLE IF NOT EXISTS phone_codes (
+    phone TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at __TS__
+);
 CREATE TABLE IF NOT EXISTS student_profile (
     user_id INTEGER PRIMARY KEY,
     education TEXT DEFAULT '',
