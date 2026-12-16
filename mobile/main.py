@@ -596,7 +596,7 @@ class HomeScreen(Screen):
                               size_hint_y=None, height=dp(44))
         card.add_widget(self.a_diff)
         card.add_widget(note("Set"))
-        self.a_set = Spinner(text="1", values=["1", "2"], size_hint_y=None, height=dp(44))
+        self.a_set = Spinner(text="1", values=["1", "2", "3", "4", "5"], size_hint_y=None, height=dp(44))
         card.add_widget(self.a_set)
         card.add_widget(button("Load questions", self.load_test, primary=True))
         self.add(card)

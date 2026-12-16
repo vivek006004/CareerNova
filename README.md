@@ -187,12 +187,16 @@ Render gives you a public link like `https://careernova.onrender.com`.
 
 ## Aptitude practice
 
-The question bank has 60 questions. Each question has a level (`easy`,
-`medium` or `hard`) and belongs to one set. Each level has 2 sets of 10
-questions, so a student can pick a level and a set.
+The question bank has 150 questions. Each question has a level (`easy`,
+`medium` or `hard`) and belongs to one set. Each level has 5 sets of 10
+questions (50 questions per level), so a student can pick a level and a set.
 
-- Web page: press **Easy**, **Medium** or **Hard**, then **Set 1** or **Set 2**,
-then answer the questions and press **Submit test**. A category filter is there too.
+- Web page: the aptitude page is a step-by-step quiz. Step 1: choose a level.
+  Step 2: choose a set. Then press **Start test**. The quiz shows one question
+  at a time, with a progress bar, a timer, question number buttons, and
+  **Previous** / **Next** buttons. On the last question press **Submit test**.
+  The result shows your score, time, weak topics, and a review of each
+  answered question with the correct answer.
 - Phone app: pick the level and the set, then press **Load questions**.
 - Only the answered questions count in the score. The progress log shows the
   level and set, for example `Aptitude test (Hard, set 2): 7/10.`

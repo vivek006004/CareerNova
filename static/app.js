@@ -517,97 +517,199 @@ async function loadInterviewHistory() {
 
 /* ---------- aptitude ---------- */
 
+let aptitudeTimer = null;
+
+function stopAptitudeTimer() {
+  if (aptitudeTimer) { clearInterval(aptitudeTimer); aptitudeTimer = null; }
+}
+
 async function renderAptitude() {
+  stopAptitudeTimer();
   const { questions, difficulties, sets } = await api("/aptitude/questions");
   const levels = ["easy", "medium", "hard"].filter(d => difficulties.includes(d));
   const picked = { difficulty: levels[0] || "easy", set_no: (sets[levels[0]] || [1])[0] || 1 };
-  let pickedCat = "";
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const LEVEL_NOTES = { easy: "Warm-up basics", medium: "Exam style questions", hard: "Tricky problems" };
+  const LETTERS = ["A", "B", "C", "D", "E", "F"];
+  const fmtTime = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  const setQuestions = (diff, no) => questions.filter(q => q.difficulty === diff && q.set_no === no);
+  const pickedLabel = () => `${cap(picked.difficulty)} · Set ${picked.set_no}`;
+  let quiz = null;
 
-  view().innerHTML = `
-    <h2>Aptitude practice</h2>
-    <p class="section-note">Pick a level and a set. Answer the questions, then submit to see your score and weak topics.</p>
-    <div class="card">
-      <div class="muted">Level</div>
-      <div class="tabs inline" id="diffTabs">${levels.map(d => `<button class="tab" type="button" data-diff="${d}">${cap(d)}</button>`).join("")}</div>
-      <div class="muted">Set</div>
-      <div class="tabs inline" id="setTabs"></div>
-      <div class="muted">Category</div>
-      <div class="tabs inline" id="catTabs"></div>
-    </div>
-    <form id="testForm" class="card">
-      <p id="setInfo" class="muted" style="margin-top:0"></p>
-      ${questions.map(q => `<div class="q" data-id="${q.id}" data-cat="${esc(q.category)}" data-diff="${esc(q.difficulty)}" data-set="${q.set_no}" style="margin-bottom:16px">
-        <p style="margin:0 0 8px"><b>${esc(q.question)}</b> <span class="muted">· ${esc(q.category)} · ${esc(q.topic)}</span></p>
-        ${q.options.map((o, i) => `<label style="display:block;color:var(--text);font-size:14px;margin:4px 0">
-          <input type="radio" name="q${q.id}" value="${i}" /> ${esc(o)}</label>`).join("")}
-      </div>`).join("")}
-      <button class="btn primary" type="submit">Submit test</button>
-    </form>
-    <div id="testOut" style="margin-top:16px"></div>`;
+  function showPick() {
+    stopAptitudeTimer();
+    quiz = null;
+    view().innerHTML = `
+      <h2>Aptitude practice</h2>
+      <p class="section-note">Choose a level and a set. Each set has 10 questions. Move between questions with Next and Previous, then submit at the end.</p>
+      <div class="card">
+        <h3 class="step-title"><span class="step-no">1</span> Choose a level</h3>
+        <div class="pick-grid" id="levelPick">
+          ${levels.map(d => `<button type="button" class="pick ${d === picked.difficulty ? "active" : ""}" data-diff="${d}">
+            <b>${cap(d)}</b><span>${LEVEL_NOTES[d] || ""} · ${(sets[d] || []).length} sets</span></button>`).join("")}
+        </div>
+        <h3 class="step-title"><span class="step-no">2</span> Choose a set</h3>
+        <div class="pick-grid" id="setPick"></div>
+        <div class="quiz-nav">
+          <span class="muted" id="pickInfo"></span>
+          <button class="btn primary" type="button" id="startTest">Start test</button>
+        </div>
+      </div>`;
 
-  function drawSets() {
-    const list = sets[picked.difficulty] || [];
-    if (!list.includes(picked.set_no)) picked.set_no = list[0] || 1;
-    $("#setTabs").innerHTML = list.map(n => `<button class="tab" type="button" data-set="${n}">Set ${n}</button>`).join("");
-    $("#setTabs").querySelectorAll("[data-set]").forEach(b => b.addEventListener("click", () => {
-      picked.set_no = Number(b.dataset.set);
+    function drawSets() {
+      const list = sets[picked.difficulty] || [];
+      if (!list.includes(picked.set_no)) picked.set_no = list[0] || 1;
+      $("#levelPick").querySelectorAll("[data-diff]").forEach(b => b.classList.toggle("active", b.dataset.diff === picked.difficulty));
+      $("#setPick").innerHTML = list.map(n => {
+        const count = setQuestions(picked.difficulty, n).length;
+        return `<button type="button" class="pick ${n === picked.set_no ? "active" : ""}" data-set="${n}">
+          <b>Set ${n}</b><span>${count} questions</span></button>`;
+      }).join("");
+      $("#setPick").querySelectorAll("[data-set]").forEach(b => b.addEventListener("click", () => {
+        picked.set_no = Number(b.dataset.set);
+        drawSets();
+      }));
+      $("#pickInfo").textContent = `${cap(picked.difficulty)} · Set ${picked.set_no} · ${setQuestions(picked.difficulty, picked.set_no).length} questions`;
+    }
+
+    $("#levelPick").querySelectorAll("[data-diff]").forEach(b => b.addEventListener("click", () => {
+      picked.difficulty = b.dataset.diff;
       drawSets();
-      applyFilter();
     }));
-  }
-
-  function applyFilter() {
-    $("#diffTabs").querySelectorAll("[data-diff]").forEach(b => b.classList.toggle("active", b.dataset.diff === picked.difficulty));
-    $("#setTabs").querySelectorAll("[data-set]").forEach(b => b.classList.toggle("active", Number(b.dataset.set) === picked.set_no));
-    const inSet = questions.filter(q => q.difficulty === picked.difficulty && q.set_no === picked.set_no);
-    const categories = [...new Set(inSet.map(q => q.category))];
-    if (pickedCat && !categories.includes(pickedCat)) pickedCat = "";
-    $("#catTabs").innerHTML = ["", ...categories].map(c => `<button class="tab" type="button" data-cat="${esc(c)}">${esc(c || "All")}</button>`).join("");
-    $("#catTabs").querySelectorAll("[data-cat]").forEach(b => b.addEventListener("click", () => {
-      pickedCat = b.dataset.cat;
-      applyFilter();
-    }));
-    $("#catTabs").querySelectorAll("[data-cat]").forEach(b => b.classList.toggle("active", b.dataset.cat === pickedCat));
-    let shown = 0;
-    document.querySelectorAll("#testForm .q").forEach(q => {
-      const show = q.dataset.diff === picked.difficulty && Number(q.dataset.set) === picked.set_no
-        && (!pickedCat || q.dataset.cat === pickedCat);
-      q.style.display = show ? "" : "none";
-      if (show) shown++;
-    });
-    $("#setInfo").textContent = `${cap(picked.difficulty)} · Set ${picked.set_no}${pickedCat ? " · " + pickedCat : ""} · ${shown} question${shown === 1 ? "" : "s"}`;
-  }
-
-  $("#diffTabs").querySelectorAll("[data-diff]").forEach(b => b.addEventListener("click", () => {
-    picked.difficulty = b.dataset.diff;
-    pickedCat = "";
     drawSets();
-    applyFilter();
-  }));
-  drawSets();
-  applyFilter();
-
-  $("#testForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const answers = {};
-    document.querySelectorAll("#testForm .q").forEach(q => {
-      if (q.style.display === "none") return;
-      const pickedOpt = q.querySelector("input:checked");
-      if (pickedOpt) answers[Number(q.dataset.id)] = Number(pickedOpt.value);
+    $("#startTest").addEventListener("click", () => {
+      const list = setQuestions(picked.difficulty, picked.set_no);
+      if (!list.length) return toast("No questions in this set.", true);
+      quiz = { list, index: 0, answers: {}, started: Date.now() };
+      showQuiz();
     });
-    if (!Object.keys(answers).length) return toast("Answer at least one question.", true);
+  }
+
+  function showQuiz() {
+    stopAptitudeTimer();
+    view().innerHTML = `
+      <h2>Aptitude practice</h2>
+      <div class="card quiz-card">
+        <div class="quiz-top">
+          <span class="chip">${pickedLabel()}</span>
+          <span class="muted" id="quizProgress"></span>
+          <span class="muted" id="quizTimer">0:00</span>
+        </div>
+        <div class="bar"><div id="quizBar"></div></div>
+        <p class="muted" id="quizTopic" style="margin-bottom:0"></p>
+        <h3 id="quizQuestion" style="margin-top:6px"></h3>
+        <div class="options" id="quizOptions"></div>
+        <div class="quiz-nav">
+          <button class="btn" type="button" id="prevQ">Previous</button>
+          <button class="btn primary" type="button" id="nextQ">Next</button>
+        </div>
+        <div class="qdots" id="qdots"></div>
+        <button class="btn small" type="button" id="abandonTest" style="margin-top:14px">Back to sets</button>
+      </div>`;
+
+    aptitudeTimer = setInterval(() => {
+      const el = $("#quizTimer");
+      if (!el || !quiz) return stopAptitudeTimer();
+      el.textContent = fmtTime(Math.floor((Date.now() - quiz.started) / 1000));
+    }, 1000);
+
+    $("#prevQ").addEventListener("click", () => { if (quiz.index > 0) { quiz.index--; drawQuestion(); } });
+    $("#nextQ").addEventListener("click", () => {
+      if (quiz.index < quiz.list.length - 1) { quiz.index++; drawQuestion(); }
+      else submitQuiz();
+    });
+    $("#abandonTest").addEventListener("click", () => showPick());
+    drawQuestion();
+  }
+
+  function drawQuestion() {
+    const q = quiz.list[quiz.index];
+    const total = quiz.list.length;
+    const chosen = quiz.answers[q.id];
+    $("#quizProgress").textContent = `Question ${quiz.index + 1} of ${total}`;
+    $("#quizBar").style.width = `${Math.round(((quiz.index + 1) / total) * 100)}%`;
+    $("#quizTopic").textContent = `${q.category} · ${q.topic}`;
+    $("#quizQuestion").textContent = q.question;
+    $("#quizOptions").innerHTML = q.options.map((opt, i) => `
+      <button type="button" class="opt ${chosen === i ? "selected" : ""}" data-opt="${i}">
+        <span class="letter">${LETTERS[i] || i + 1}</span><span>${esc(opt)}</span>
+      </button>`).join("");
+    $("#quizOptions").querySelectorAll("[data-opt]").forEach(btn => btn.addEventListener("click", () => {
+      quiz.answers[q.id] = Number(btn.dataset.opt);
+      drawQuestion();
+    }));
+    const first = quiz.index === 0;
+    $("#prevQ").disabled = first;
+    $("#prevQ").style.visibility = first ? "hidden" : "";
+    $("#nextQ").textContent = quiz.index === total - 1 ? "Submit test" : "Next";
+    $("#qdots").innerHTML = quiz.list.map((item, i) =>
+      `<button type="button" class="qdot ${quiz.answers[item.id] !== undefined ? "done" : ""} ${i === quiz.index ? "current" : ""}" data-i="${i}">${i + 1}</button>`).join("");
+    $("#qdots").querySelectorAll("[data-i]").forEach(btn => btn.addEventListener("click", () => {
+      quiz.index = Number(btn.dataset.i);
+      drawQuestion();
+    }));
+  }
+
+  async function submitQuiz() {
+    const answered = {};
+    quiz.list.forEach(q => { if (quiz.answers[q.id] !== undefined) answered[q.id] = quiz.answers[q.id]; });
+    if (!Object.keys(answered).length) return toast("Answer at least one question.", true);
+    const seconds = Math.floor((Date.now() - quiz.started) / 1000);
+    stopAptitudeTimer();
+    $("#nextQ").disabled = true;
+    $("#nextQ").textContent = "Checking...";
     try {
-      const res = await api("/aptitude/submit", { method: "POST", body: { answers } });
-      $("#testOut").innerHTML = `
-        <div class="card">
-          <h3 style="margin-top:0">Score: ${res.score}/${res.total} (${res.percent}%) · ${res.level}</h3>
-          <div class="bar"><div style="width:${res.percent}%"></div></div>
-          <p><b>Weak topics:</b> ${res.weak_topics.length ? res.weak_topics.map(w => `<span class="chip bad">${esc(w.topic)} · ${w.accuracy}%</span>`).join("") : '<span class="muted">None. Good work.</span>'}</p>
-          <p class="muted">${res.weak_topics.length ? "Practise these topics again with short daily tests." : ""}</p>
-        </div>`;
-    } catch (err) { toast(err.message, true); }
-  });
+      const res = await api("/aptitude/submit", { method: "POST", body: { answers: answered } });
+      showResult(res, seconds);
+    } catch (err) {
+      const btn = $("#nextQ");
+      if (btn) { btn.disabled = false; btn.textContent = "Submit test"; }
+      toast(err.message, true);
+    }
+  }
+
+  function showResult(res, seconds) {
+    const review = res.review || [];
+    view().innerHTML = `
+      <h2>Aptitude practice</h2>
+      <div class="card">
+        <div class="result-head">
+          <div class="score-circle" style="--p:${res.percent}"><span>${res.percent}%</span></div>
+          <div>
+            <h3 style="margin:0">Score: ${res.score}/${res.total} · ${esc(res.level)}</h3>
+            <p class="muted" style="margin:6px 0 0">${pickedLabel()} · Time ${fmtTime(seconds)}</p>
+            <p class="muted" style="margin:4px 0 0">${review.length} answered · ${res.total - review.length} skipped</p>
+          </div>
+        </div>
+        <div class="bar" style="margin-top:16px"><div style="width:${res.percent}%"></div></div>
+        <p><b>Weak topics:</b> ${res.weak_topics.length
+          ? res.weak_topics.map(w => `<span class="chip bad">${esc(w.topic)} · ${w.accuracy}%</span>`).join("")
+          : '<span class="chip good">None. Good work.</span>'}</p>
+        <h3 style="margin-top:22px">Review your answers</h3>
+        ${review.map((r, i) => {
+          const q = quiz.list.find(item => item.question === r.question) || { options: [] };
+          const yourText = r.given === null || r.given === undefined ? "Not answered" : `${LETTERS[r.given] || r.given}. ${q.options[r.given] ?? ""}`;
+          const rightText = `${LETTERS[r.correct] || r.correct}. ${q.options[r.correct] ?? ""}`;
+          return `<div class="review ${r.is_right ? "" : "wrong"}">
+            <p><b>${i + 1}. ${esc(r.question)}</b></p>
+            <p class="muted">${esc(r.topic)}</p>
+            <p>${r.is_right ? `<span class="ok">Correct</span>` : `<span class="error">Your answer: ${esc(yourText)}</span>`}</p>
+            ${r.is_right ? "" : `<p>Correct answer: ${esc(rightText)}</p>`}
+          </div>`;
+        }).join("")}
+        <div class="quiz-nav" style="margin-top:18px">
+          <button class="btn" type="button" id="retrySet">Try this set again</button>
+          <button class="btn primary" type="button" id="backPick">Choose another set</button>
+        </div>
+      </div>`;
+    $("#retrySet").addEventListener("click", () => {
+      quiz = { list: quiz.list, index: 0, answers: {}, started: Date.now() };
+      showQuiz();
+    });
+    $("#backPick").addEventListener("click", () => showPick());
+  }
+
+  showPick();
 }
 
 /* ---------- jobs ---------- */
