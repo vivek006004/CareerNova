@@ -10,7 +10,7 @@ import sqlite3
 from pathlib import Path
 
 from . import security
-from .seed_data import APTITUDE_QUESTIONS, INTERVIEW_QUESTIONS, JOBS, ROLES
+from .seed_data import APTITUDE_QUESTIONS, INTERVIEW_QUESTIONS, JOBS, REAL_INTERVIEW_QUESTIONS, ROLES
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("CN_DB_PATH") or BASE_DIR / "data" / "careernova.db")
@@ -103,7 +103,8 @@ CREATE TABLE IF NOT EXISTS interview_questions (
     id __PK__,
     role TEXT NOT NULL,
     question TEXT NOT NULL,
-    expected_keywords TEXT NOT NULL
+    expected_keywords TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'practice'
 );
 CREATE TABLE IF NOT EXISTS interview_results (
     id __PK__,
@@ -301,6 +302,7 @@ def init_db():
         conn.executescript(schema_sql("postgres" if using_postgres() else "sqlite"))
         _seed(conn)
         _sync_aptitude(conn)
+        _sync_interview(conn)
         _ensure_admin(conn)
 
 
@@ -342,6 +344,32 @@ def _table_columns(conn, table):
         ).fetchall()
         return {row[0] for row in rows}
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+
+
+def _sync_interview(conn):
+    """Add the real interview question bank to old and new databases."""
+    columns = _table_columns(conn, "interview_questions")
+    if "kind" not in columns:
+        conn.execute("ALTER TABLE interview_questions ADD COLUMN kind TEXT NOT NULL DEFAULT 'practice'")
+    existing_real = {
+        (row["role"], row["question"]): row["id"]
+        for row in conn.execute(
+            "SELECT id, role, question FROM interview_questions WHERE kind = 'real'"
+        ).fetchall()
+    }
+    for role, questions in REAL_INTERVIEW_QUESTIONS.items():
+        for question, keywords in questions:
+            key = (role, question)
+            if key in existing_real:
+                conn.execute(
+                    "UPDATE interview_questions SET expected_keywords = ? WHERE id = ?",
+                    (keywords, existing_real[key]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO interview_questions (role, question, expected_keywords, kind) "
+                    "VALUES (?, ?, ?, 'real')", (role, question, keywords),
+                )
 
 
 def _sync_aptitude(conn):

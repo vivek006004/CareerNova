@@ -559,15 +559,17 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
 # ---------- interview ----------
 
 @app.get("/api/interview/questions")
-def interview_questions(role: str = "", user=Depends(current_user), conn=Depends(get_db)):
+def interview_questions(role: str = "", kind: str = "practice",
+                        user=Depends(current_user), conn=Depends(get_db)):
+    kind = kind.lower() if kind.lower() in ("practice", "real") else "practice"
     rows = conn.execute(
         """SELECT iq.id, iq.role, iq.question, iq.expected_keywords,
                   (SELECT MAX(ir.score) FROM interview_results ir
                    WHERE ir.user_id = ? AND ir.question_id = iq.id) AS best_score
            FROM interview_questions iq
-           WHERE iq.role IN (?, 'General')
+           WHERE iq.role IN (?, 'General') AND iq.kind = ?
            ORDER BY (iq.role = ?) DESC, iq.role, iq.id""",
-        (user["id"], role or "", role or ""),
+        (user["id"], role or "", kind, role or ""),
     ).fetchall()
     return {"questions": [{
         "id": r["id"],

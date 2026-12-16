@@ -603,7 +603,7 @@ async function renderInterview() {
            <div class="voice-cta-orb"><i></i><i></i><i></i></div>
            <div style="flex:1 1 220px">
              <b>All questions answered. Ready for your AI voice interview?</b>
-             <p class="muted" style="margin:4px 0 0">Nova will ask you the questions by voice, listen to your spoken answers and give you a full report at the end.</p>
+             <p class="muted" style="margin:4px 0 0">Nova will ask you real interview questions for ${esc(role)} by voice, listen to your spoken answers and give you a full report at the end.</p>
            </div>
            <button class="btn primary" type="button" id="startVoice">Start AI voice interview</button>
          </div>`
@@ -611,11 +611,11 @@ async function renderInterview() {
            <div class="voice-cta-orb locked"><i></i><i></i><i></i></div>
            <div style="flex:1 1 220px">
              <b>AI voice interview with Nova</b>
-             <p class="muted" style="margin:4px 0 0">Answer all ${questions.length} questions above to unlock the voice interview. Nova will ask each question out loud and listen to your answer.</p>
+             <p class="muted" style="margin:4px 0 0">Answer all ${questions.length} questions above to unlock the voice interview. Nova will ask real company-style interview questions out loud and listen to your answer.</p>
            </div>
            <span class="chip">${left} left</span>
          </div>`;
-    if (unlocked) $("#startVoice").addEventListener("click", () => openVoiceInterview(role, questions));
+    if (unlocked) $("#startVoice").addEventListener("click", () => startVoiceInterview(role));
   };
 
   $("#iRole").addEventListener("change", async e => {
@@ -669,6 +669,22 @@ async function loadInterviewHistory() {
   el.innerHTML = history.length
     ? `<ul class="clean">${history.map(h => `<li>${esc(h.question)}<small>${esc(h.role)} · score ${h.score}% · ${esc(h.created_at)}</small></li>`).join("")}</ul>`
     : '<p class="muted">No answers yet.</p>';
+}
+
+async function startVoiceInterview(role) {
+  let list = [];
+  try {
+    const data = await api("/interview/questions?role=" + encodeURIComponent(role) + "&kind=real");
+    list = data.questions || [];
+  } catch (err) { toast(err.message, true); }
+  if (!list.length) {
+    toast("Real interview questions are not ready. Using your practice questions.", true);
+    list = interviewState ? interviewState.questions : [];
+  }
+  if (!list.length) return;
+  const rank = q => /^tell me about yourself/i.test(q.question) ? 0 : (q.role !== "General" ? 1 : 2);
+  list = list.slice().sort((a, b) => rank(a) - rank(b));
+  openVoiceInterview(role, list);
 }
 
 /* ---------- AI voice interviewer (Nova) ---------- */
@@ -843,7 +859,7 @@ function openVoiceInterview(role, questions) {
 
 async function runVoiceIntro() {
   const total = voiceState.questions.length;
-  const greeting = `Hello! I am Nova, your AI interviewer for the ${voiceState.role} role. I will ask you ${total} questions. Speak clearly after each question. Let us start.`;
+  const greeting = `Hello! I am Nova, your AI interviewer for the ${voiceState.role} role. This is a real interview round with ${total} questions, just like a company interview. I will start with your introduction, then the technical questions, then a few HR questions. Speak clearly after each question. Let us start.`;
   setVoiceStage("speaking", `Nova is greeting you · ${voiceState.role}`, greeting);
   setVoiceTurn(false, "Nova is speaking…");
   await agentSpeak(greeting);
