@@ -166,7 +166,8 @@ function startOAuth(provider) {
 }
 
 $("#googleBtn").addEventListener("click", () => startOAuth("google"));
-$("#appleBtn").addEventListener("click", () => startOAuth("apple"));
+const appleBtn = $("#appleBtn");
+if (appleBtn) appleBtn.addEventListener("click", () => startOAuth("apple"));
 
 $("#phoneBtn").addEventListener("click", () => {
   document.querySelectorAll("[data-auth]").forEach(b => b.classList.remove("active"));
