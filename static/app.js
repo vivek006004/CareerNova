@@ -215,6 +215,9 @@ function logout() {
   $("#authView").classList.remove("hidden");
   $("#logoutBtn").classList.add("hidden");
   $("#userLabel").textContent = "";
+  $("#userAvatar").classList.add("hidden");
+  $("#userAvatar").textContent = "";
+  $("#sideMeta").innerHTML = "";
   showLoginForm();
   hideAuthMessages();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -238,36 +241,63 @@ async function boot() {
   $("#appView").classList.remove("hidden");
   $("#logoutBtn").classList.remove("hidden");
   $("#userLabel").textContent = state.user.role === "admin" ? state.user.name + " (admin)" : state.user.name;
+  $("#userAvatar").textContent = initials(state.user.name);
+  $("#userAvatar").classList.remove("hidden");
   if (state.user.role === "admin" && state.active === "dashboard") state.active = "admin";
   buildNav();
   await render();
 }
 
 const STUDENT_SECTIONS = [
-  ["dashboard", "Progress dashboard"],
-  ["profile", "My profile"],
-  ["resume", "Resume builder"],
-  ["analysis", "Resume analysis"],
-  ["interview", "Interview practice"],
-  ["aptitude", "Aptitude practice"],
-  ["jobs", "Job recommendations"],
-  ["skillgap", "Skill gap analysis"],
+  ["dashboard", "Dashboard", "🏠"],
+  ["profile", "My profile", "👤"],
+  ["resume", "Resume builder", "📄"],
+  ["analysis", "Resume analysis", "🔍"],
+  ["interview", "Interview practice", "🎤"],
+  ["aptitude", "Aptitude practice", "🧠"],
+  ["jobs", "Job recommendations", "💼"],
+  ["skillgap", "Skill gap analysis", "📈"],
 ];
 
 function sections() {
   const list = STUDENT_SECTIONS.slice();
-  if (state.user && state.user.role === "admin") list.push(["admin", "Admin dashboard"]);
+  if (state.user && state.user.role === "admin") list.push(["admin", "Admin dashboard", "🛠️"]);
   return list;
 }
 
+function initials(name = "") {
+  return String(name).trim().split(/\s+/).slice(0, 2).map(w => w[0] || "").join("").toUpperCase() || "?";
+}
+
+function go(section) {
+  state.active = section;
+  buildNav();
+  render();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderSideMeta() {
+  const el = $("#sideMeta");
+  if (!el || !state.user) return;
+  const p = state.profile || {};
+  const skills = Object.keys(p.skills || {}).length;
+  el.innerHTML = `
+    <div class="side-user">
+      <span class="avatar big">${esc(initials(state.user.name))}</span>
+      <div><b>${esc(state.user.name)}</b><small>${p.target_role ? esc(p.target_role) : "No target role set"}</small></div>
+    </div>
+    <div class="side-tip">${skills
+      ? `<b>${skills}</b> skill${skills === 1 ? "" : "s"} in your profile.`
+      : "Add your skills in My profile to get better job matches."}</div>`;
+}
+
 function buildNav() {
-  $("#nav").innerHTML = sections().map(([key, label]) =>
-    `<button data-section="${key}" class="${state.active === key ? "active" : ""}">${label}</button>`).join("");
+  $("#nav").innerHTML = sections().map(([key, label, icon]) =>
+    `<button data-section="${key}" class="${state.active === key ? "active" : ""}"><span class="nav-ico">${icon}</span><span>${label}</span></button>`).join("");
   $("#nav").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
-    state.active = b.dataset.section;
-    buildNav();
-    render();
+    go(b.dataset.section);
   }));
+  renderSideMeta();
 }
 
 function roleOptions(selected = "") {
@@ -288,20 +318,78 @@ async function render() {
 
 async function renderDashboard() {
   const d = await api("/dashboard");
-  const p = state.profile;
+  const p = state.profile || {};
+  const firstName = state.user && state.user.name ? state.user.name.trim().split(/\s+/)[0] : "there";
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const score = Math.round(
+    0.35 * d.average_resume_score + 0.35 * d.average_interview_score + 0.30 * d.average_aptitude_percent
+  );
+  const ring = Math.max(0, Math.min(100, score));
+  const level = ring >= 75 ? "Interview ready" : ring >= 45 ? "Good progress" : ring > 0 ? "Getting started" : "Start your prep";
+  const stats = [
+    { icon: "📄", label: "Resume analyses", value: d.resume_analyses, note: `avg score ${d.average_resume_score}`, to: "analysis", tone: "blue" },
+    { icon: "🎤", label: "Interview answers", value: d.interview_answers, note: `avg score ${d.average_interview_score}`, to: "interview", tone: "violet" },
+    { icon: "🧠", label: "Aptitude tests", value: d.aptitude_tests, note: `avg ${d.average_aptitude_percent}%`, to: "aptitude", tone: "green" },
+    { icon: "💼", label: "Saved jobs", value: d.saved_jobs, note: "in your job list", to: "jobs", tone: "amber" },
+  ];
+  const actions = [
+    ["profile", "👤", "My profile", p.target_role ? `Target: ${esc(p.target_role)}` : "Set your target role and skills"],
+    ["resume", "📄", "Resume builder", "Make a clean resume and save it as PDF"],
+    ["interview", "🎤", "Interview practice", "Answer real questions with Nova"],
+    ["aptitude", "🧠", "Aptitude test", "150 questions in Easy, Medium and Hard"],
+    ["jobs", "💼", "Find jobs", "See jobs that match your skills"],
+    ["skillgap", "📈", "Skill gap", "See what to learn next"],
+  ];
+
   view().innerHTML = `
-    <h2>Progress dashboard</h2>
-    <p class="section-note">Your preparation at a glance${p.target_role ? ` · Target role: ${esc(p.target_role)}` : ""}.</p>
-    <div class="stats">
-      <div class="stat"><span class="muted">Resume analyses</span><b>${d.resume_analyses}</b><span class="muted">avg score ${d.average_resume_score}</span></div>
-      <div class="stat"><span class="muted">Interview answers</span><b>${d.interview_answers}</b><span class="muted">avg score ${d.average_interview_score}</span></div>
-      <div class="stat"><span class="muted">Aptitude tests</span><b>${d.aptitude_tests}</b><span class="muted">avg ${d.average_aptitude_percent}%</span></div>
-      <div class="stat"><span class="muted">Saved jobs</span><b>${d.saved_jobs}</b><span class="muted">in your job list</span></div>
+    <div class="dash-hero">
+      <div class="dash-hello">
+        <span class="hero-badge"><span class="pulse-dot"></span>${greet}, ${esc(firstName)}</span>
+        <h2>Your career prep dashboard</h2>
+        <p class="section-note">${p.target_role ? `Target role: <b>${esc(p.target_role)}</b>. ` : "Set your target role in My profile. "}Track your practice and keep moving toward your first job.</p>
+        <div class="dash-cta">
+          <button class="btn primary" type="button" data-go="interview">🎤 Practice interview</button>
+          <button class="btn" type="button" data-go="jobs">💼 View job matches</button>
+        </div>
+      </div>
+      <div class="readiness">
+        <div class="ring" style="--p:${ring}"><span><b>${ring}%</b><small>${level}</small></span></div>
+        <p class="muted">Readiness score from your resume, interview and aptitude results.</p>
+      </div>
     </div>
-    <div class="card">
-      <h3 style="margin-top:0">Recent activity</h3>
-      ${d.activity.length ? `<ul class="clean">${d.activity.map(a => `<li>${esc(a.detail)}<small>${esc(a.created_at)}</small></li>`).join("")}</ul>` : '<p class="muted">No activity yet. Start with your profile.</p>'}
+
+    <div class="stats">
+      ${stats.map(s => `
+        <button class="stat stat-btn" type="button" data-go="${s.to}">
+          <span class="stat-ico ${s.tone}">${s.icon}</span>
+          <span class="muted">${s.label}</span>
+          <b>${s.value}</b>
+          <small class="muted">${s.note}</small>
+        </button>`).join("")}
+    </div>
+
+    <div class="dash-cols">
+      <div class="card">
+        <h3 class="card-title">Quick actions</h3>
+        <div class="quick-grid">
+          ${actions.map(([key, icon, title, note]) => `
+            <button class="quick" type="button" data-go="${key}">
+              <span class="quick-ico">${icon}</span>
+              <b>${title}</b>
+              <small>${note}</small>
+            </button>`).join("")}
+        </div>
+      </div>
+      <div class="card">
+        <h3 class="card-title">Recent activity</h3>
+        ${d.activity.length
+          ? `<ol class="timeline">${d.activity.map(a => `<li><span class="tl-dot"></span><div><p>${esc(a.detail)}</p><small>${esc(a.created_at)}</small></div></li>`).join("")}</ol>`
+          : `<div class="empty-box"><b>No activity yet</b><p class="muted">Save your profile first. Then try an interview or an aptitude set.</p><button class="btn primary small" type="button" data-go="profile">Set up profile</button></div>`}
+      </div>
     </div>`;
+
+  view().querySelectorAll("[data-go]").forEach(el => el.addEventListener("click", () => go(el.dataset.go)));
 }
 
 /* ---------- profile ---------- */
@@ -357,6 +445,7 @@ async function renderProfile() {
         skills: state.profile.skills || {},
       }});
       state.profile = await api("/profile");
+      renderSideMeta();
       toast("Profile saved.");
     } catch (err) { toast(err.message, true); }
   });

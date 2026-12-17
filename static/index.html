@@ -10,6 +10,7 @@
   <header class="topbar">
     <div class="brand">Career<span>Nova</span> AI</div>
     <div class="topbar-right">
+      <span id="userAvatar" class="avatar hidden"></span>
       <span id="userLabel" class="muted"></span>
       <button id="logoutBtn" class="btn ghost hidden">Log out</button>
     </div>
@@ -177,8 +178,14 @@
   </main>
 
   <div id="appView" class="app hidden">
-    <nav class="sidebar" id="nav"></nav>
-    <section class="content" id="view"></section>
+    <aside class="sidebar">
+      <div class="side-brand">Career<span>Nova</span> AI<small>Career prep workspace</small></div>
+      <nav class="nav" id="nav" aria-label="Main menu"></nav>
+      <div class="side-meta" id="sideMeta"></div>
+    </aside>
+    <section class="main">
+      <section class="content" id="view"></section>
+    </section>
   </div>
 
   <div id="toast" class="toast hidden"></div>
