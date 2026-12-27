@@ -370,6 +370,41 @@ async function renderDashboard() {
         </button>`).join("")}
     </div>
 
+    <div class="dash-cols daily-cols">
+      <div class="card daily-card">
+        <div class="daily-head">
+          <h3 class="card-title">Today's goal</h3>
+          <span class="streak-chip" title="Days in a row with practice">🔥 ${d.streak || 0} day streak</span>
+        </div>
+        <div class="daily-bar${d.daily.all_done ? " full" : ""}"><span style="width:${d.daily.percent}%"></span></div>
+        <p class="daily-line${d.daily.all_done ? " done" : ""}">${d.daily.all_done
+          ? `All ${d.daily.total} tasks done today. Great work!`
+          : `${d.daily.done} of ${d.daily.total} tasks done today · ${d.daily.total - d.daily.done} left`}</p>
+        <div class="daily-tasks">
+          ${d.daily.tasks.map(t => `
+            <button class="daily-task${t.done ? " done" : ""}" type="button" data-go="${t.go}">
+              <span class="task-check">${t.done ? "✓" : ""}</span>
+              <span>${esc(t.label)}</span>
+              <small>${t.done ? "Done" : "Start →"}</small>
+            </button>`).join("")}
+        </div>
+      </div>
+      <div class="card">
+        <div class="daily-head">
+          <h3 class="card-title">Badges</h3>
+          <span class="muted">${d.badges.filter(b => b.earned).length}/${d.badges.length} earned</span>
+        </div>
+        <div class="badge-grid">
+          ${d.badges.map(b => `
+            <div class="badge${b.earned ? " earned" : ""}" title="${esc(b.note)}">
+              <span class="badge-ico">${b.earned ? b.icon : "🔒"}</span>
+              <b>${esc(b.name)}</b>
+              <small>${esc(b.note)}</small>
+            </div>`).join("")}
+        </div>
+      </div>
+    </div>
+
     <div class="dash-cols">
       <div class="card">
         <h3 class="card-title">Quick actions</h3>

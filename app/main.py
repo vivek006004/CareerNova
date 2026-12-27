@@ -815,6 +815,42 @@ def skill_gap(payload: SkillGapIn, user=Depends(current_user), conn=Depends(get_
 
 # ---------- dashboard ----------
 
+DAILY_TASKS = [
+    ("interview", "Answer 1 interview question", {"interview"}),
+    ("aptitude", "Finish 1 aptitude set", {"aptitude"}),
+    ("resume", "Work on your resume or profile", {"resume", "resume_analysis", "profile", "skillgap"}),
+]
+
+# Activities that count as real practice (login alone does not count).
+PRACTICE_ACTIVITIES = {"profile", "resume", "resume_analysis", "interview", "aptitude", "jobs", "skillgap"}
+
+
+def _local_date(value):
+    """Turn a learning_progress created_at value into the user's local date."""
+    if isinstance(value, datetime):
+        stamp = value
+    else:
+        try:
+            stamp = datetime.strptime(str(value)[:19], "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone().date()
+
+
+def _streak(dates):
+    """Count days in a row with practice, ending today (or yesterday if today is not done yet)."""
+    today = datetime.now().astimezone().date()
+    days = set(dates)
+    start = today if today in days else today - timedelta(days=1)
+    count = 0
+    while start in days:
+        count += 1
+        start -= timedelta(days=1)
+    return count
+
+
 @app.get("/api/dashboard")
 def dashboard(user=Depends(current_user), conn=Depends(get_db)):
     uid = user["id"]
@@ -832,9 +868,56 @@ def dashboard(user=Depends(current_user), conn=Depends(get_db)):
         "SELECT activity, detail, created_at FROM learning_progress WHERE user_id = ? ORDER BY id DESC LIMIT 12",
         (uid,),
     ).fetchall()
+    all_progress = conn.execute(
+        "SELECT activity, created_at FROM learning_progress WHERE user_id = ?", (uid,)
+    ).fetchall()
     saved_jobs_count = conn.execute(
         "SELECT COUNT(*) FROM saved_jobs WHERE user_id = ?", (uid,)
     ).fetchone()[0]
+    profile = conn.execute(
+        "SELECT target_role, skills FROM student_profile WHERE user_id = ?", (uid,)
+    ).fetchone()
+
+    # Today's goal and streak
+    today = datetime.now().astimezone().date()
+    today_activity = set()
+    practice_dates = []
+    activity_by_day = {}
+    for row in all_progress:
+        day = _local_date(row["created_at"])
+        activity = row["activity"]
+        if activity in PRACTICE_ACTIVITIES:
+            if day:
+                practice_dates.append(day)
+                activity_by_day.setdefault(day, set()).add(activity)
+            if day == today:
+                today_activity.add(activity)
+    tasks = [
+        {"key": key, "label": label, "done": bool(today_activity & acts), "go": key}
+        for key, label, acts in DAILY_TASKS
+    ]
+    done_count = sum(1 for t in tasks if t["done"])
+    streak = _streak(practice_dates)
+    goal_days = [
+        d for d, acts in activity_by_day.items()
+        if all(acts & task_acts for _, _, task_acts in DAILY_TASKS)
+    ]
+
+    # Simple badges
+    has_profile = bool(profile and (profile["target_role"] or (profile["skills"] or "{}") not in ("", "{}")))
+    badges = [
+        {"key": "first", "icon": "🌟", "name": "First step", "note": "Do your first practice task", "earned": bool(practice_dates)},
+        {"key": "profile", "icon": "👤", "name": "Profile ready", "note": "Save your target role and skills", "earned": has_profile},
+        {"key": "resume", "icon": "📄", "name": "Resume starter", "note": "Build or check your resume", "earned": bool(analyses["c"]) or any(r["activity"] in ("resume", "resume_analysis") for r in all_progress)},
+        {"key": "interview1", "icon": "🎤", "name": "First answer", "note": "Answer 1 interview question", "earned": bool(interviews["c"])},
+        {"key": "interview10", "icon": "🏆", "name": "Interview pro", "note": "Answer 10 interview questions", "earned": interviews["c"] >= 10},
+        {"key": "aptitude1", "icon": "🧠", "name": "Quiz starter", "note": "Finish 1 aptitude set", "earned": bool(tests["c"])},
+        {"key": "aptitude_ace", "icon": "🎯", "name": "Aptitude ace", "note": "Keep an aptitude average of 70% or more", "earned": bool(tests["c"]) and tests["avg"] >= 70},
+        {"key": "job", "icon": "💼", "name": "Job hunter", "note": "Save 1 job", "earned": saved_jobs_count >= 1},
+        {"key": "streak3", "icon": "🔥", "name": "3-day streak", "note": "Practice 3 days in a row", "earned": streak >= 3},
+        {"key": "goal", "icon": "✅", "name": "Goal getter", "note": "Finish all of today's tasks in one day", "earned": bool(goal_days)},
+    ]
+
     return {
         "resume_analyses": analyses["c"],
         "average_resume_score": round(analyses["avg"], 1),
@@ -844,6 +927,15 @@ def dashboard(user=Depends(current_user), conn=Depends(get_db)):
         "average_aptitude_percent": round(tests["avg"], 1),
         "saved_jobs": saved_jobs_count,
         "activity": [dict(r) for r in progress],
+        "daily": {
+            "tasks": tasks,
+            "done": done_count,
+            "total": len(tasks),
+            "percent": round(100 * done_count / len(tasks)),
+            "all_done": done_count == len(tasks),
+        },
+        "streak": streak,
+        "badges": badges,
     }
 
 
