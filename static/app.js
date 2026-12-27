@@ -374,7 +374,7 @@ async function renderDashboard() {
       <div class="card daily-card">
         <div class="daily-head">
           <h3 class="card-title">Today's goal</h3>
-          <span class="streak-chip" title="Days in a row with practice">🔥 ${d.streak || 0} day streak</span>
+          <span class="streak-chip" title="Days in a row with practice. Login alone does not count.">🔥 ${d.streak || 0} active-day${d.streak === 1 ? "" : "s"} streak</span>
         </div>
         <div class="daily-bar${d.daily.all_done ? " full" : ""}"><span style="width:${d.daily.percent}%"></span></div>
         <p class="daily-line${d.daily.all_done ? " done" : ""}">${d.daily.all_done
@@ -1706,8 +1706,19 @@ async function renderSkillGap() {
           </table>
         </div>
         <div class="card" style="margin-top:14px">
-          <h3 style="margin-top:0">Your learning plan</h3>
-          ${res.plan.length ? `<ul class="clean">${res.plan.map(p => `<li>${esc(p)}</li>`).join("")}</ul>` : '<p class="muted">No gaps for this role. Keep practising.</p>'}
+          <h3 style="margin-top:0">Your week-by-week roadmap</h3>
+          <p class="muted" style="margin-top:0">Follow one week at a time. Each week covers your missing skills for ${esc(res.target_role)}.</p>
+          ${(res.roadmap || []).length ? `<ol class="roadmap">${res.roadmap.map(w => `
+            <li class="road-week">
+              <div class="road-head">
+                <span class="road-no">Week ${w.week}</span>
+                <b>${esc(w.title)}</b>
+                <span class="chip">${esc(w.focus)}</span>
+              </div>
+              <ul class="clean road-tasks">${w.tasks.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+              <p class="road-practice"><b>Practice task:</b> ${esc(w.practice)}</p>
+            </li>`).join("")}</ol>`
+            : '<p class="muted">You already have every skill for this role. Keep practising to stay ready.</p>'}
           ${res.extra_skills.length ? `<p style="margin-top:12px"><b>Other skills you have:</b> ${chips(res.extra_skills)}</p>` : ""}
         </div>`;
     } catch (err) { toast(err.message, true); }
