@@ -124,6 +124,28 @@ class SkillGapIn(BaseModel):
     target_role: str = ""
 
 
+APPLICATION_STATUSES = ["Applied", "Interview", "Offer", "Rejected"]
+
+
+class ApplicationIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    company: str = Field(min_length=1, max_length=120)
+    location: str = Field(default="", max_length=120)
+    job_url: str = Field(default="", max_length=500)
+    status: str = "Applied"
+    notes: str = Field(default="", max_length=1000)
+    job_id: int | None = None
+
+
+class ApplicationUpdateIn(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    company: str | None = Field(default=None, min_length=1, max_length=120)
+    location: str | None = Field(default=None, max_length=120)
+    job_url: str | None = Field(default=None, max_length=500)
+    status: str | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+
 class PhoneStartIn(BaseModel):
     phone: str = Field(min_length=5, max_length=30)
 
@@ -794,6 +816,94 @@ def toggle_saved_job(job_id: int, user=Depends(current_user), conn=Depends(get_d
         saved = True
     conn.commit()
     return {"job_id": job_id, "saved": saved}
+
+
+# ---------- job application tracker ----------
+
+def _clean_status(status):
+    for name in APPLICATION_STATUSES:
+        if status and status.strip().lower() == name.lower():
+            return name
+    raise HTTPException(400, "Status must be Applied, Interview, Offer or Rejected.")
+
+
+def _application_public(row):
+    return {key: row[key] for key in (
+        "id", "job_id", "title", "company", "location", "job_url", "status", "notes", "created_at", "updated_at",
+    )}
+
+
+@app.get("/api/applications")
+def list_applications(user=Depends(current_user), conn=Depends(get_db)):
+    rows = conn.execute(
+        "SELECT * FROM applications WHERE user_id = ? ORDER BY id DESC", (user["id"],)
+    ).fetchall()
+    counts = {name: 0 for name in APPLICATION_STATUSES}
+    for row in rows:
+        if row["status"] in counts:
+            counts[row["status"]] += 1
+    return {"applications": [_application_public(r) for r in rows], "counts": counts}
+
+
+@app.post("/api/applications")
+def add_application(payload: ApplicationIn, user=Depends(current_user), conn=Depends(get_db)):
+    status = _clean_status(payload.status)
+    job_id = payload.job_id
+    if job_id is not None:
+        exists = conn.execute("SELECT id FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if exists is None:
+            job_id = None
+    cur = conn.execute(
+        """INSERT INTO applications (user_id, job_id, title, company, location, job_url, status, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (user["id"], job_id, payload.title.strip(), payload.company.strip(), payload.location.strip(),
+         payload.job_url.strip(), status, payload.notes.strip()),
+    )
+    log_progress(conn, user["id"], "jobs", f"Added job application: {payload.title.strip()} at {payload.company.strip()}.")
+    conn.commit()
+    row = conn.execute("SELECT * FROM applications WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return {"application": _application_public(row)}
+
+
+@app.patch("/api/applications/{app_id}")
+def update_application(app_id: int, payload: ApplicationUpdateIn,
+                        user=Depends(current_user), conn=Depends(get_db)):
+    row = conn.execute(
+        "SELECT * FROM applications WHERE id = ? AND user_id = ?", (app_id, user["id"])
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Application not found.")
+    changes = payload.dict(exclude_unset=True)
+    if "status" in changes:
+        changes["status"] = _clean_status(changes["status"])
+    for key in ("title", "company", "location", "job_url", "notes"):
+        if key in changes and changes[key] is not None:
+            changes[key] = changes[key].strip()
+    if not changes:
+        return {"application": _application_public(row)}
+    sets = ", ".join(f"{key} = ?" for key in changes)
+    conn.execute(
+        f"UPDATE applications SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+        (*changes.values(), app_id, user["id"]),
+    )
+    if "status" in changes and changes["status"] != row["status"]:
+        log_progress(conn, user["id"], "jobs",
+                     f"Application for {row['title']} at {row['company']} is now {changes['status']}.")
+    conn.commit()
+    row = conn.execute("SELECT * FROM applications WHERE id = ?", (app_id,)).fetchone()
+    return {"application": _application_public(row)}
+
+
+@app.delete("/api/applications/{app_id}")
+def delete_application(app_id: int, user=Depends(current_user), conn=Depends(get_db)):
+    row = conn.execute(
+        "SELECT id FROM applications WHERE id = ? AND user_id = ?", (app_id, user["id"])
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Application not found.")
+    conn.execute("DELETE FROM applications WHERE id = ?", (app_id,))
+    conn.commit()
+    return {"ok": True, "id": app_id}
 
 
 # ---------- skill gap ----------

@@ -29,7 +29,7 @@ if psycopg is not None:
 # Tables that have an auto number "id" column.
 TABLES_WITH_ID = {
     "users", "resumes", "resume_analysis", "interview_results",
-    "aptitude_results", "recommendations", "learning_progress", "saved_jobs",
+    "aptitude_results", "recommendations", "learning_progress", "saved_jobs", "applications",
 }
 
 # __PK__ and __TS__ differ between SQLite and PostgreSQL.
@@ -164,6 +164,20 @@ CREATE TABLE IF NOT EXISTS saved_jobs (
     UNIQUE (user_id, job_id),
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
     FOREIGN KEY (job_id) REFERENCES jobs (id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS applications (
+    id __PK__,
+    user_id INTEGER NOT NULL,
+    job_id INTEGER,
+    title TEXT NOT NULL,
+    company TEXT NOT NULL,
+    location TEXT NOT NULL DEFAULT '',
+    job_url TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'Applied',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at __TS__,
+    updated_at __TS__,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS learning_progress (
     id __PK__,

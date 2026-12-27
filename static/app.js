@@ -1423,7 +1423,8 @@ async function renderAptitude() {
 
 /* ---------- jobs ---------- */
 
-const jobState = { recs: [], all: [], saved: [], tab: "rec", recError: "" };
+const jobState = { recs: [], all: [], saved: [], apps: [], appCounts: {}, appFilter: "All", tab: "rec", recError: "" };
+const APP_STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
 
 function jobCard(j, opts = {}) {
   const id = j.job_id ?? j.id;
@@ -1475,9 +1476,110 @@ function jobFiltered(list, opts) {
   return out;
 }
 
+async function loadApplications() {
+  const data = await api("/applications");
+  jobState.apps = data.applications || [];
+  jobState.appCounts = data.counts || {};
+}
+
+function drawApplications() {
+  const out = $("#jobOut");
+  if (!out) return;
+  const counts = jobState.appCounts || {};
+  const statusClass = s => s === "Offer" ? "good" : s === "Rejected" ? "bad" : s === "Interview" ? "warn" : "";
+  const list = jobState.appFilter === "All" ? jobState.apps : jobState.apps.filter(a => a.status === jobState.appFilter);
+  out.innerHTML = `
+    <div class="card stack tracker-form">
+      <h3 class="card-title" style="margin:0">Add a job application</h3>
+      <p class="muted" style="margin:0">Type a job you applied to. Pick its status and update it as you move forward.</p>
+      <div class="row">
+        <label>Job title<input id="appTitle" placeholder="Data Analyst" maxlength="120" /></label>
+        <label>Company<input id="appCompany" placeholder="Company name" maxlength="120" /></label>
+        <label>Location<input id="appLocation" placeholder="Pune or Remote" maxlength="120" /></label>
+        <label>Status<select id="appStatus">${APP_STATUSES.map(s => `<option>${s}</option>`).join("")}</select></label>
+      </div>
+      <label>Notes (optional)<input id="appNotes" placeholder="Applied on LinkedIn, follow up next week" maxlength="1000" /></label>
+      ${jobState.saved.length ? `<div class="row">
+        <label>Or pick a saved job<select id="appPick"><option value="">Choose a saved job</option>${jobState.saved.map((j, i) => `<option value="${j.id}">${esc(j.title)} · ${esc(j.company)}</option>`).join("")}</select></label>
+      </div>` : ""}
+      <div><button class="btn primary" id="addApp" type="button">Add to tracker</button></div>
+    </div>
+
+    <div class="app-summary">
+      <button class="app-count${jobState.appFilter === "All" ? " active" : ""}" type="button" data-afilter="All"><b>${jobState.apps.length}</b><span>All</span></button>
+      ${APP_STATUSES.map(s => `<button class="app-count${jobState.appFilter === s ? " active" : ""}" type="button" data-afilter="${s}"><b>${counts[s] || 0}</b><span>${s}</span></button>`).join("")}
+    </div>
+
+    ${list.length ? list.map(a => `
+      <div class="card job-card tracker-item">
+        <div class="job-head">
+          <div>
+            <b>${esc(a.title)}</b> · ${esc(a.company)}
+            <div class="muted">${a.location ? esc(a.location) + " · " : ""}Added ${esc(a.created_at || "")}</div>
+            ${a.notes ? `<p class="muted" style="margin:6px 0 0">${esc(a.notes)}</p>` : ""}
+          </div>
+          <div class="job-actions">
+            <span class="chip ${statusClass(a.status)}">${esc(a.status)}</span>
+            <select class="tracker-status" data-status="${a.id}" aria-label="Status">${APP_STATUSES.map(s => `<option${s === a.status ? " selected" : ""}>${s}</option>`).join("")}</select>
+            <button class="btn small ghost" type="button" data-delapp="${a.id}">Remove</button>
+          </div>
+        </div>
+      </div>`).join("")
+      : `<p class="muted">${jobState.apps.length ? `No applications with status ${esc(jobState.appFilter)}.` : "No applications yet. Add the first job you applied to above."}</p>`}`;
+
+  const pick = $("#appPick");
+  if (pick) pick.addEventListener("change", () => {
+    const job = jobState.saved.find(j => String(j.id) === pick.value);
+    if (!job) return;
+    $("#appTitle").value = job.title || "";
+    $("#appCompany").value = job.company || "";
+    $("#appLocation").value = job.location || "";
+  });
+  $("#addApp").addEventListener("click", async () => {
+    const title = $("#appTitle").value.trim();
+    const company = $("#appCompany").value.trim();
+    if (!title || !company) return toast("Type a job title and company.", true);
+    const pickedJob = pick && pick.value ? jobState.saved.find(j => String(j.id) === pick.value) : null;
+    try {
+      await api("/applications", { method: "POST", body: {
+        title, company,
+        location: $("#appLocation").value.trim(),
+        status: $("#appStatus").value,
+        notes: $("#appNotes").value.trim(),
+        job_id: pickedJob ? pickedJob.id : null,
+      }});
+      toast("Application added.");
+      await loadApplications();
+      drawJobs();
+    } catch (err) { toast(err.message, true); }
+  });
+  out.querySelectorAll("[data-afilter]").forEach(btn => btn.addEventListener("click", () => {
+    jobState.appFilter = btn.dataset.afilter;
+    drawApplications();
+  }));
+  out.querySelectorAll("[data-status]").forEach(sel => sel.addEventListener("change", async () => {
+    try {
+      await api(`/applications/${sel.dataset.status}`, { method: "PATCH", body: { status: sel.value } });
+      toast(`Status changed to ${sel.value}.`);
+      await loadApplications();
+      drawJobs();
+    } catch (err) { toast(err.message, true); }
+  }));
+  out.querySelectorAll("[data-delapp]").forEach(btn => btn.addEventListener("click", async () => {
+    if (!confirm("Remove this application from the tracker?")) return;
+    try {
+      await api(`/applications/${btn.dataset.delapp}`, { method: "DELETE" });
+      toast("Application removed.");
+      await loadApplications();
+      drawJobs();
+    } catch (err) { toast(err.message, true); }
+  }));
+}
+
 function drawJobs() {
   const out = $("#jobOut");
   if (!out) return;
+  if (jobState.tab === "apps") { drawApplications(); return; }
   const savedIds = new Set(jobState.saved.map(j => j.id));
   const base = jobState.tab === "rec" ? jobState.recs
     : jobState.tab === "saved" ? jobState.saved : jobState.all;
@@ -1542,6 +1644,7 @@ async function renderJobs() {
         <button class="tab active" type="button" data-jtab="rec">Recommended</button>
         <button class="tab" type="button" data-jtab="all">All jobs</button>
         <button class="tab" type="button" data-jtab="saved">Saved jobs</button>
+        <button class="tab" type="button" data-jtab="apps">Applications</button>
       </div>
       <div class="muted">Target role: ${esc(p.target_role || "not set")} · Skills: ${Object.keys(p.skills || {}).length}</div>
     </div>
@@ -1561,6 +1664,7 @@ async function renderJobs() {
       api("/jobs/recommend?limit=200").catch(err => ({ recommendations: [], error: err.message })),
       api("/jobs/search?limit=200"),
       api("/jobs/saved"),
+      loadApplications().catch(() => {}),
     ]);
     jobState.recs = recData.recommendations || [];
     jobState.recError = recData.error || "";

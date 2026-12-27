@@ -230,6 +230,18 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: upp
 .job-score { display: grid; gap: 4px; justify-items: end; text-align: right; }
 .job-score b { font-size: 22px; }
 
+/* application tracker */
+.tracker-form { margin-bottom: 14px; }
+.app-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.app-count { display: grid; gap: 2px; justify-items: start; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(14, 20, 40, 0.6); color: var(--text); cursor: pointer; font-family: inherit; transition: border-color 0.2s, background 0.2s; }
+.app-count:hover { border-color: var(--accent); }
+.app-count.active { border-color: var(--accent); background: rgba(91, 140, 255, 0.16); }
+.app-count b { font-size: 22px; line-height: 1; }
+.app-count span { color: var(--muted); font-size: 12px; }
+.tracker-status { background: #0e1428; border: 1px solid var(--line); border-radius: 9px; color: var(--text); padding: 7px 10px; font-size: 13px; font-family: inherit; }
+.chip.warn { background: rgba(255, 180, 77, 0.14); border-color: rgba(255, 180, 77, 0.45); color: var(--warn); }
+.tracker-item .job-actions { align-items: center; }
+
 .rowset { display: grid; gap: 8px; margin-bottom: 8px; }
 .rowset .line { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 
