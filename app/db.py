@@ -30,6 +30,7 @@ if psycopg is not None:
 TABLES_WITH_ID = {
     "users", "resumes", "resume_analysis", "interview_results",
     "aptitude_results", "recommendations", "learning_progress", "saved_jobs", "applications",
+    "answer_bank",
 }
 
 # __PK__ and __TS__ differ between SQLite and PostgreSQL.
@@ -177,6 +178,19 @@ CREATE TABLE IF NOT EXISTS applications (
     notes TEXT NOT NULL DEFAULT '',
     created_at __TS__,
     updated_at __TS__,
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS answer_bank (
+    id __PK__,
+    user_id INTEGER NOT NULL,
+    question_id INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    answer TEXT NOT NULL,
+    score REAL NOT NULL DEFAULT 0,
+    created_at __TS__,
+    updated_at __TS__,
+    UNIQUE (user_id, question_id),
     FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS learning_progress (

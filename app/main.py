@@ -116,6 +116,11 @@ class InterviewReportIn(BaseModel):
     question_ids: list[int] = []
 
 
+class BankAnswerIn(BaseModel):
+    question_id: int
+    answer: str = Field(min_length=1, max_length=4000)
+
+
 class TestIn(BaseModel):
     answers: dict[int, int] = {}
     category: str | None = None
@@ -666,6 +671,67 @@ def interview_report(payload: InterviewReportIn, user=Depends(current_user), con
                  f"Completed AI voice interview for {payload.role or 'General'} (score {report['overall']}).")
     conn.commit()
     return {**report, "role": payload.role, "items": items}
+
+
+# ---------- interview answer bank ----------
+
+def _bank_card_public(row):
+    return {key: row[key] for key in (
+        "id", "question_id", "question", "role", "answer", "score", "created_at", "updated_at",
+    )}
+
+
+@app.get("/api/interview/bank")
+def list_answer_bank(user=Depends(current_user), conn=Depends(get_db)):
+    rows = conn.execute(
+        "SELECT * FROM answer_bank WHERE user_id = ? ORDER BY id DESC", (user["id"],)
+    ).fetchall()
+    return {"cards": [_bank_card_public(r) for r in rows]}
+
+
+@app.post("/api/interview/bank")
+def save_answer_bank(payload: BankAnswerIn, user=Depends(current_user), conn=Depends(get_db)):
+    question = conn.execute(
+        "SELECT * FROM interview_questions WHERE id = ?", (payload.question_id,)
+    ).fetchone()
+    if question is None:
+        raise HTTPException(404, "Question not found.")
+    answer = payload.answer.strip()
+    if len(answer.split()) < 3:
+        raise HTTPException(400, "Please write a longer answer.")
+    result = interview.evaluate(question["question"], question["expected_keywords"], answer)
+    existing = conn.execute(
+        "SELECT id FROM answer_bank WHERE user_id = ? AND question_id = ?",
+        (user["id"], question["id"]),
+    ).fetchone()
+    if existing:
+        conn.execute(
+            "UPDATE answer_bank SET answer = ?, score = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (answer, result["score"], existing["id"]),
+        )
+        card_id, updated = existing["id"], True
+    else:
+        cur = conn.execute(
+            "INSERT INTO answer_bank (user_id, question_id, question, role, answer, score) VALUES (?, ?, ?, ?, ?, ?)",
+            (user["id"], question["id"], question["question"], question["role"], answer, result["score"]),
+        )
+        card_id, updated = cur.lastrowid, False
+        log_progress(conn, user["id"], "interview", f"Saved an answer to the answer bank: {question['role']}.")
+    conn.commit()
+    row = conn.execute("SELECT * FROM answer_bank WHERE id = ?", (card_id,)).fetchone()
+    return {"card": _bank_card_public(row), "updated": updated}
+
+
+@app.delete("/api/interview/bank/{card_id}")
+def delete_answer_bank(card_id: int, user=Depends(current_user), conn=Depends(get_db)):
+    row = conn.execute(
+        "SELECT id FROM answer_bank WHERE id = ? AND user_id = ?", (card_id, user["id"])
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Answer not found.")
+    conn.execute("DELETE FROM answer_bank WHERE id = ?", (card_id,))
+    conn.commit()
+    return {"ok": True, "id": card_id}
 
 
 # ---------- aptitude ----------

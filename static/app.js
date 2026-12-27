@@ -667,6 +667,68 @@ async function renderAnalysis() {
 /* ---------- interview ---------- */
 
 let interviewState = null;
+const bankState = { cards: [], index: 0, revealed: false };
+
+function markBankButtons() {
+  const ids = new Set(bankState.cards.map(c => c.question_id));
+  document.querySelectorAll("#qList [data-bank]").forEach(btn => {
+    btn.textContent = ids.has(Number(btn.dataset.bank)) ? "Saved ✓" : "Save to bank";
+  });
+}
+
+function drawBank() {
+  const body = $("#bankBody");
+  const count = $("#bankCount");
+  if (!body) return;
+  const cards = bankState.cards;
+  if (count) count.textContent = cards.length ? `${cards.length} saved` : "";
+  if (!cards.length) {
+    body.innerHTML = '<p class="muted" style="margin:0">No saved answers yet. Write an answer above and press "Save to bank".</p>';
+    return;
+  }
+  if (bankState.index < 0) bankState.index = cards.length - 1;
+  if (bankState.index >= cards.length) bankState.index = 0;
+  const c = cards[bankState.index];
+  body.innerHTML = `
+    <div class="flash-top">
+      <span class="chip">Card ${bankState.index + 1} of ${cards.length}</span>
+      <span class="muted">${esc(c.role || "")}</span>
+    </div>
+    <div class="flash-card">
+      <small class="muted">Question</small>
+      <h3 class="flash-q">${esc(c.question)}</h3>
+      ${bankState.revealed
+        ? `<div class="flash-answer"><small class="muted">Your saved answer${c.score ? ` · score ${Math.round(c.score)}%` : ""}</small><p>${esc(c.answer)}</p></div>`
+        : '<p class="muted flash-hint">Think of your answer first, then reveal it.</p>'}
+      <div class="flash-actions">
+        <button class="btn ${bankState.revealed ? "" : "primary"}" id="flashToggle" type="button">${bankState.revealed ? "Hide answer" : "Show answer"}</button>
+        <button class="btn" id="flashPrev" type="button"${cards.length < 2 ? " disabled" : ""}>Previous</button>
+        <button class="btn" id="flashNext" type="button"${cards.length < 2 ? " disabled" : ""}>Next</button>
+        <button class="btn ghost" id="flashDel" type="button">Remove</button>
+      </div>
+    </div>`;
+  $("#flashToggle").addEventListener("click", () => { bankState.revealed = !bankState.revealed; drawBank(); });
+  $("#flashPrev").addEventListener("click", () => { bankState.index = (bankState.index - 1 + cards.length) % cards.length; bankState.revealed = false; drawBank(); });
+  $("#flashNext").addEventListener("click", () => { bankState.index = (bankState.index + 1) % cards.length; bankState.revealed = false; drawBank(); });
+  $("#flashDel").addEventListener("click", async () => {
+    if (!confirm("Remove this answer from the bank?")) return;
+    try {
+      await api(`/interview/bank/${c.id}`, { method: "DELETE" });
+      toast("Answer removed.");
+      await loadBank();
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+async function loadBank() {
+  try {
+    const data = await api("/interview/bank");
+    bankState.cards = data.cards || [];
+    if (bankState.index >= bankState.cards.length) bankState.index = 0;
+  } catch (_) { /* keep old cards */ }
+  markBankButtons();
+  drawBank();
+}
 
 async function renderInterview() {
   const role = state.profile.target_role || (state.roles[0] && state.roles[0].name);
@@ -700,11 +762,22 @@ async function renderInterview() {
               <span class="hidden" data-hintlist="${q.id}">${chips(q.keywords)}</span>
             </div>
             <textarea placeholder="Type your answer"></textarea>
-            <div class="q-actions"><button class="btn small primary" type="button" data-send="${q.id}">Check answer</button></div>
+            <div class="q-actions">
+              <button class="btn small primary" type="button" data-send="${q.id}">Check answer</button>
+              <button class="btn small ghost" type="button" data-bank="${q.id}">Save to bank</button>
+            </div>
             <div class="result" style="margin-top:8px"></div>
           </div>
         </li>`).join("")}
       </ul>
+    </div>
+    <div class="card" style="margin-top:16px" id="bankCard">
+      <div class="daily-head">
+        <h3 class="card-title" style="margin:0">Answer bank</h3>
+        <span class="muted" id="bankCount"></span>
+      </div>
+      <p class="muted" style="margin:0 0 12px">Save your best answers and revise them like flashcards before an interview.</p>
+      <div id="bankBody" class="muted">Loading…</div>
     </div>
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">Recent answers</h3><div id="iHistory" class="muted">Loading…</div></div>`;
 
@@ -784,7 +857,21 @@ async function renderInterview() {
     btn.disabled = false;
   }));
 
+  $("#qList").querySelectorAll("[data-bank]").forEach(btn => btn.addEventListener("click", async () => {
+    const li = btn.closest("li");
+    const answer = li.querySelector("textarea").value;
+    if (answer.trim().split(/\s+/).filter(Boolean).length < 3) return toast("Write a longer answer first.", true);
+    btn.disabled = true;
+    try {
+      const res = await api("/interview/bank", { method: "POST", body: { question_id: Number(btn.dataset.bank), answer } });
+      toast(res.updated ? "Saved answer updated in your bank." : "Saved to your answer bank.");
+      await loadBank();
+    } catch (err) { toast(err.message, true); }
+    btn.disabled = false;
+  }));
+
   drawProgress();
+  loadBank();
   loadInterviewHistory();
 }
 
