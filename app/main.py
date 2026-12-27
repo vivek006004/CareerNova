@@ -1,6 +1,7 @@
 """CareerNova AI backend: FastAPI app with auth and the five modules."""
 import io
 import json
+import random
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -700,6 +701,35 @@ def aptitude_questions(category: str = "", difficulty: str = "", set_no: int | N
         "questions": [{**dict(r), "options": json.loads(r["options"])} for r in rows],
         "difficulties": [d for d in DIFFICULTY_ORDER if d in sets],
         "sets": sets,
+    }
+
+
+@app.get("/api/aptitude/drill")
+def aptitude_drill(topics: str = "", limit: int = 10, user=Depends(current_user), conn=Depends(get_db)):
+    """Build a fresh practice set from the weak topics of the last result."""
+    names = []
+    for raw in topics.split(","):
+        name = raw.strip()
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        raise HTTPException(400, "No weak topics given.")
+    marks = ",".join("?" for _ in names)
+    rows = conn.execute(
+        "SELECT id, category, question, options, topic, difficulty, set_no "
+        f"FROM aptitude_questions WHERE topic IN ({marks}) ORDER BY id",
+        tuple(names),
+    ).fetchall()
+    if not rows:
+        raise HTTPException(404, "No questions found for these topics.")
+    limit = max(1, min(limit, 20))
+    picked = random.sample(rows, min(limit, len(rows)))
+    order = {"easy": 0, "medium": 1, "hard": 2}
+    picked.sort(key=lambda r: (order.get(r["difficulty"], 3), r["id"]))
+    return {
+        "questions": [{**dict(r), "options": json.loads(r["options"])} for r in picked],
+        "topics": names,
+        "available": len(rows),
     }
 
 

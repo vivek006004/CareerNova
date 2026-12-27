@@ -1300,7 +1300,7 @@ async function renderAptitude() {
       <h2>Aptitude practice</h2>
       <div class="card quiz-card">
         <div class="quiz-top">
-          <span class="chip">${pickedLabel()}</span>
+          <span class="chip">${esc(quiz.label || pickedLabel())}</span>
           <span class="muted" id="quizProgress"></span>
           <span class="muted" id="quizTimer">0:00</span>
         </div>
@@ -1386,7 +1386,7 @@ async function renderAptitude() {
           <div class="score-circle" style="--p:${res.percent}"><span>${res.percent}%</span></div>
           <div>
             <h3 style="margin:0">Score: ${res.score}/${res.total} · ${esc(res.level)}</h3>
-            <p class="muted" style="margin:6px 0 0">${pickedLabel()} · Time ${fmtTime(seconds)}</p>
+            <p class="muted" style="margin:6px 0 0">${esc(quiz.label || pickedLabel())} · Time ${fmtTime(seconds)}</p>
             <p class="muted" style="margin:4px 0 0">${review.length} answered · ${res.total - review.length} skipped</p>
           </div>
         </div>
@@ -1408,12 +1408,35 @@ async function renderAptitude() {
         }).join("")}
         <div class="quiz-nav" style="margin-top:18px">
           <button class="btn" type="button" id="retrySet">Try this set again</button>
-          <button class="btn primary" type="button" id="backPick">Choose another set</button>
+          ${res.weak_topics.length ? `<button class="btn primary" type="button" id="drillWeak">Practise weak topics</button>` : ""}
+          <button class="btn${res.weak_topics.length ? "" : " primary"}" type="button" id="backPick">Choose another set</button>
         </div>
       </div>`;
     $("#retrySet").addEventListener("click", () => {
-      quiz = { list: quiz.list, index: 0, answers: {}, started: Date.now() };
+      quiz = { list: quiz.list, index: 0, answers: {}, started: Date.now(), label: quiz.label };
       showQuiz();
+    });
+    const drillBtn = $("#drillWeak");
+    if (drillBtn) drillBtn.addEventListener("click", async () => {
+      const topics = res.weak_topics.map(w => w.topic);
+      drillBtn.disabled = true;
+      drillBtn.textContent = "Loading drill...";
+      try {
+        const data = await api(`/aptitude/drill?topics=${encodeURIComponent(topics.join(","))}&limit=10`);
+        quiz = {
+          list: data.questions,
+          index: 0,
+          answers: {},
+          started: Date.now(),
+          label: `Weak-topic drill · ${topics.join(", ")}`,
+        };
+        toast(`Drill ready: ${data.questions.length} questions on ${topics.join(", ")}.`);
+        showQuiz();
+      } catch (err) {
+        drillBtn.disabled = false;
+        drillBtn.textContent = "Practise weak topics";
+        toast(err.message, true);
+      }
     });
     $("#backPick").addEventListener("click", () => showPick());
   }
