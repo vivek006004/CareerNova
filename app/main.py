@@ -1022,6 +1022,31 @@ def add_application(payload: ApplicationIn, user=Depends(current_user), conn=Dep
     return {"application": _application_public(row)}
 
 
+@app.post("/api/jobs/{job_id}/apply")
+def apply_to_job(job_id: int, user=Depends(current_user), conn=Depends(get_db)):
+    """One click apply: add the job to the user's application tracker as Applied."""
+    job = conn.execute(
+        "SELECT id, title, company, location, url FROM jobs WHERE id = ?", (job_id,)
+    ).fetchone()
+    if job is None:
+        raise HTTPException(404, "Job not found.")
+    existing = conn.execute(
+        "SELECT * FROM applications WHERE user_id = ? AND job_id = ? ORDER BY id DESC LIMIT 1",
+        (user["id"], job_id),
+    ).fetchone()
+    if existing is not None:
+        return {"application": _application_public(existing), "already_applied": True}
+    cur = conn.execute(
+        """INSERT INTO applications (user_id, job_id, title, company, location, job_url, status, notes)
+           VALUES (?, ?, ?, ?, ?, ?, 'Applied', '')""",
+        (user["id"], job["id"], job["title"], job["company"], job["location"], job["url"] or ""),
+    )
+    log_progress(conn, user["id"], "jobs", f"Applied to {job['title']} at {job['company']}.")
+    conn.commit()
+    row = conn.execute("SELECT * FROM applications WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return {"application": _application_public(row), "already_applied": False}
+
+
 @app.patch("/api/applications/{app_id}")
 def update_application(app_id: int, payload: ApplicationUpdateIn,
                         user=Depends(current_user), conn=Depends(get_db)):

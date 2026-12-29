@@ -1620,7 +1620,8 @@ function jobCard(j, opts = {}) {
       </div>
       <div class="job-actions">
         ${score ? `<div class="job-score"><b>${j.score}%</b><span class="chip ${scoreColor}">${esc(j.level || "")}</span></div>` : ""}
-        ${j.url ? `<a class="btn small primary" href="${esc(j.url)}" target="_blank" rel="noopener">View job</a>` : ""}
+        ${j.url ? `<a class="btn small primary" href="${esc(j.url)}" target="_blank" rel="noopener" data-apply="${id}">${opts.applied ? "Applied ✓" : "Apply now"}</a>
+          <a class="btn small ghost" href="${esc(j.url)}" target="_blank" rel="noopener">View job</a>` : ""}
         <button class="btn small ${saved ? "" : "ghost"}" type="button" data-save="${id}">${saved ? "Saved" : "Save job"}</button>
       </div>
     </div>
@@ -1702,6 +1703,7 @@ function drawApplications() {
           </div>
           <div class="job-actions">
             <span class="chip ${statusClass(a.status)}">${esc(a.status)}</span>
+            ${a.job_url ? `<a class="btn small ghost" href="${esc(a.job_url)}" target="_blank" rel="noopener">View job</a>` : ""}
             <select class="tracker-status" data-status="${a.id}" aria-label="Status">${APP_STATUSES.map(s => `<option${s === a.status ? " selected" : ""}>${s}</option>`).join("")}</select>
             <button class="btn small ghost" type="button" data-delapp="${a.id}">Remove</button>
           </div>
@@ -1786,9 +1788,28 @@ function drawJobs() {
     }
     return;
   }
+  const appliedIds = new Set(jobState.apps.map(a => a.job_id).filter(Boolean));
   out.innerHTML = `<p class="muted" style="margin-bottom:10px">Showing ${list.length} of ${base.length} jobs.</p>` +
-    list.map(j => jobCard(j, { saved: savedIds.has(j.job_id ?? j.id), showScore: jobState.tab === "rec" })).join("");
+    list.map(j => jobCard(j, {
+      saved: savedIds.has(j.job_id ?? j.id),
+      applied: appliedIds.has(j.job_id ?? j.id),
+      showScore: jobState.tab === "rec",
+    })).join("");
   out.querySelectorAll("[data-save]").forEach(btn => btn.addEventListener("click", () => toggleJobSave(Number(btn.dataset.save))));
+  out.querySelectorAll("[data-apply]").forEach(btn => btn.addEventListener("click", () => applyToJob(Number(btn.dataset.apply))));
+}
+
+async function applyToJob(jobId) {
+  try {
+    const res = await api(`/jobs/${jobId}/apply`, { method: "POST" });
+    await loadApplications();
+    if (res.already_applied) {
+      toast("Already in your Applications tracker. Check its status there.");
+    } else {
+      toast("Job post opened in a new tab. Added to your Applications tracker as Applied.");
+    }
+    drawJobs();
+  } catch (err) { toast(err.message, true); }
 }
 
 async function toggleJobSave(jobId) {
@@ -1813,7 +1834,7 @@ async function renderJobs() {
   const p = state.profile;
   view().innerHTML = `
     <h2>Job recommendations</h2>
-    <p class="section-note">Matches use your profile, skills and target role. Search all jobs, filter them and save the ones you like.</p>
+    <p class="section-note">Matches use your profile, skills and target role. Press <b>Apply now</b> on a job to open its real post and add it to your <b>Applications</b> tracker. Change the status there as you move forward.</p>
     <div class="stats" id="jobStats"></div>
     <div class="card stack">
       <div class="row job-filters">
