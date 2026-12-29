@@ -58,9 +58,38 @@ window closes. To keep the site open after the window closes:
 
 3. To stop it, open Task Manager, find **pythonw.exe**, and press **End task**.
 
-The server writes its log to `data/server.log`. To let phones on the same
-Wi-Fi open the site, start it with `CN_HOST=0.0.0.0` and open
-`http://<your-computer-ip>:8000` on the phone.
+The server writes its log to `data/server.log`.
+
+### Open the site from a phone on the same Wi-Fi
+
+`scripts/start_server.py` reads `CN_HOST` and `CN_PORT` from `.env`. The
+file sets `CN_HOST=0.0.0.0` and `CN_PORT=8000`, so the server listens on all
+network connections and phones on the same Wi-Fi can open it. Set
+`CN_HOST=127.0.0.1` in `.env` to allow only this computer.
+
+1. Find this computer's address on the Wi-Fi, for example `192.168.1.4`. Run
+   `ipconfig` and read **IPv4 Address**. The start log also prints it.
+2. Allow port 8000 in Windows Firewall once (see below).
+3. On the phone, open `http://<this-computer-ip>:8000`, for example
+   `http://192.168.1.4:8000`. The phone and the computer must be on the same
+   Wi-Fi, and the computer must stay on.
+
+**Allow port 8000 in Windows Firewall (one time):**
+
+- Easy way: open an administrator PowerShell in the project folder and run:
+
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/allow_firewall.ps1
+  ```
+
+- Or by hand: open **Windows Security > Firewall & network protection >
+  Advanced settings > Inbound Rules > New Rule**. Pick **Port**, **TCP**,
+  port `8000`, **Allow the connection**, tick **Private**, name it
+  `CareerNova 8000`, and press **Finish**. Make sure the Wi-Fi network is set
+  to **Private** in Windows settings.
+
+Do not open port 8000 on a public Wi-Fi network. For the internet, put the
+app on a host as shown under "Put it online".
 
 The first start makes the database file `data/careernova.db` and fills it with
 questions, jobs and an admin account.
