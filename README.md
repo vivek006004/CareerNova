@@ -39,6 +39,29 @@ admin sees usage numbers for all students.
 
 4. Open http://127.0.0.1:8000 in a browser.
 
+### Keep the server running on Windows
+
+When you start the server inside an editor or terminal, it stops when that
+window closes. To keep the site open after the window closes:
+
+1. Open PowerShell in the project folder and run:
+
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup_autostart.ps1
+   ```
+
+   The script puts a **CareerNova** shortcut in your Windows Startup folder and
+   starts the server in the background now. From then on the server starts by
+   itself every time you log in to Windows, until you shut down or log out.
+
+2. To start it by hand later, double-click `scripts/start_careernova.bat`.
+
+3. To stop it, open Task Manager, find **pythonw.exe**, and press **End task**.
+
+The server writes its log to `data/server.log`. To let phones on the same
+Wi-Fi open the site, start it with `CN_HOST=0.0.0.0` and open
+`http://<your-computer-ip>:8000` on the phone.
+
 The first start makes the database file `data/careernova.db` and fills it with
 questions, jobs and an admin account.
 
