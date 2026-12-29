@@ -1612,6 +1612,8 @@ function jobCard(j, opts = {}) {
   const saved = opts.saved;
   const score = opts.showScore && j.score !== undefined;
   const scoreColor = j.score >= 75 ? "good" : j.score >= 50 ? "" : "bad";
+  // Live jobs have a direct post link. Sample jobs open a LinkedIn search for the same role.
+  const applyUrl = j.url || `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`${j.title} ${j.company}`)}`;
   return `<div class="card job-card">
     <div class="job-head">
       <div>
@@ -1620,8 +1622,8 @@ function jobCard(j, opts = {}) {
       </div>
       <div class="job-actions">
         ${score ? `<div class="job-score"><b>${j.score}%</b><span class="chip ${scoreColor}">${esc(j.level || "")}</span></div>` : ""}
-        ${j.url ? `<a class="btn small primary" href="${esc(j.url)}" target="_blank" rel="noopener" data-apply="${id}">${opts.applied ? "Applied ✓" : "Apply now"}</a>
-          <a class="btn small ghost" href="${esc(j.url)}" target="_blank" rel="noopener">View job</a>` : ""}
+        <a class="btn small primary" href="${esc(applyUrl)}" target="_blank" rel="noopener" data-apply="${id}" title="${j.url ? "Open the job post and add it to your tracker" : "No direct link for this sample job. Opens a LinkedIn search for this role."}">${opts.applied ? "Applied ✓" : "Apply now"}</a>
+        <a class="btn small ghost" href="${esc(applyUrl)}" target="_blank" rel="noopener">${j.url ? "View job" : "Find job post"}</a>
         <button class="btn small ${saved ? "" : "ghost"}" type="button" data-save="${id}">${saved ? "Saved" : "Save job"}</button>
       </div>
     </div>
@@ -1834,7 +1836,7 @@ async function renderJobs() {
   const p = state.profile;
   view().innerHTML = `
     <h2>Job recommendations</h2>
-    <p class="section-note">Matches use your profile, skills and target role. Press <b>Apply now</b> on a job to open its real post and add it to your <b>Applications</b> tracker. Change the status there as you move forward.</p>
+    <p class="section-note">Matches use your profile, skills and target role. Press <b>Apply now</b> on a job to open its job post and add it to your <b>Applications</b> tracker. Change the status there as you move forward. Sample jobs without a direct link open a LinkedIn search for the same role.</p>
     <div class="stats" id="jobStats"></div>
     <div class="card stack">
       <div class="row job-filters">

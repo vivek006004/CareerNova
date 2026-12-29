@@ -15,6 +15,11 @@ from .seed_data import ALIASES, ROLES
 
 REMOTIVE_URL = "https://remotive.com/api/remote-jobs?limit=200"
 ARBEITNOW_URL = "https://www.arbeitnow.com/api/job-board-api"
+ARBEITNOW_PAGES = 4
+JOBICY_URL = "https://jobicy.com/api/v2/remote-jobs?count=100"
+REMOTEOK_URL = "https://remoteok.com/api"
+HIMALAYAS_URL = "https://himalayas.app/jobs/api?limit=100&offset=0"
+MAX_LIVE_JOBS = 220
 
 # Skills we can detect in a job post. Same names as the profile skill list.
 SKILLS = sorted(set(ALIASES) | {s for role in ROLES.values() for s in role["skills"]})
@@ -164,35 +169,151 @@ def _remotive_jobs() -> list[dict]:
 
 
 def _arbeitnow_jobs() -> list[dict]:
-    data = _get_json(ARBEITNOW_URL)
     jobs = []
-    for item in data.get("data", []):
-        title = item.get("title") or ""
+    for page in range(1, ARBEITNOW_PAGES + 1):
+        try:
+            data = _get_json(f"{ARBEITNOW_URL}?page={page}")
+        except Exception as exc:
+            print(f"[CareerNova] Arbeitnow page {page} failed: {exc}")
+            break
+        items = data.get("data") or []
+        for item in items:
+            title = item.get("title") or ""
+            if _is_senior(title):
+                continue
+            description = _clean_html(item.get("description") or "")
+            tags = " ".join(item.get("tags") or [])
+            if not _is_tech_job(title, tags):
+                continue
+            skills = _found_skills(f"{title} {tags} {description}")
+            if not set(skills) & HARD_SKILLS:
+                continue
+            types = [str(t).lower() for t in (item.get("job_types") or [])]
+            if "part_time" in types or "part-time" in types:
+                continue
+            job_type = "Internship" if ("intern" in title.lower() or any("intern" in t for t in types)) else "Full-time"
+            work_mode = "Remote" if item.get("remote") else "On-site"
+            jobs.append(_make_job(
+                title=title,
+                company=item.get("company_name"),
+                location=item.get("location") or "Remote",
+                description=description,
+                skills=skills,
+                job_type=job_type,
+                work_mode=work_mode,
+                salary="",
+                source="Arbeitnow",
+                url=item.get("url") or "",
+            ))
+        if not items:
+            break
+    return [j for j in jobs if j["url"]]
+
+
+def _jobicy_jobs() -> list[dict]:
+    data = _get_json(JOBICY_URL)
+    jobs = []
+    for item in data.get("jobs", []):
+        title = item.get("jobTitle") or ""
         if _is_senior(title):
             continue
-        description = _clean_html(item.get("description") or "")
-        tags = " ".join(item.get("tags") or [])
+        description = _clean_html(item.get("jobDescription") or item.get("jobExcerpt") or "")
+        tags = " ".join(item.get("jobIndustry") or []) + " " + " ".join(item.get("jobTypeSlugs") or [])
         if not _is_tech_job(title, tags):
             continue
         skills = _found_skills(f"{title} {tags} {description}")
         if not set(skills) & HARD_SKILLS:
             continue
-        types = [str(t).lower() for t in (item.get("job_types") or [])]
-        if "part_time" in types or "part-time" in types:
+        type_words = " ".join(str(t).lower() for t in (item.get("jobTypeSlugs") or []))
+        if "part-time" in type_words or "part_time" in type_words:
             continue
-        job_type = "Internship" if ("intern" in title.lower() or any("intern" in t for t in types)) else "Full-time"
-        work_mode = "Remote" if item.get("remote") else "On-site"
+        job_type = "Internship" if "intern" in title.lower() else "Full-time"
         jobs.append(_make_job(
             title=title,
-            company=item.get("company_name"),
+            company=item.get("companyName"),
+            location=item.get("jobGeo") or "Remote",
+            description=description,
+            skills=skills,
+            job_type=job_type,
+            work_mode="Remote",
+            salary="",
+            source="Jobicy",
+            url=item.get("url") or "",
+        ))
+    return [j for j in jobs if j["url"]]
+
+
+def _remoteok_jobs() -> list[dict]:
+    data = _get_json(REMOTEOK_URL)
+    jobs = []
+    for item in data:
+        if not isinstance(item, dict) or not item.get("position"):
+            continue
+        title = item.get("position") or ""
+        if _is_senior(title):
+            continue
+        description = _clean_html(item.get("description") or "")
+        tags = " ".join(str(t) for t in (item.get("tags") or []))
+        if not _is_tech_job(title, tags):
+            continue
+        skills = _found_skills(f"{title} {tags} {description}")
+        if not set(skills) & HARD_SKILLS:
+            continue
+        job_type = "Internship" if "intern" in title.lower() else "Full-time"
+        salary = ""
+        try:
+            low, high = int(item.get("salary_min") or 0), int(item.get("salary_max") or 0)
+            if low or high:
+                salary = f"${low:,} - ${high:,}/year"
+        except (TypeError, ValueError):
+            salary = ""
+        jobs.append(_make_job(
+            title=title,
+            company=item.get("company"),
             location=item.get("location") or "Remote",
             description=description,
             skills=skills,
             job_type=job_type,
-            work_mode=work_mode,
+            work_mode="Remote",
+            salary=salary,
+            source="Remote OK",
+            url=item.get("apply_url") or item.get("url") or "",
+        ))
+    return [j for j in jobs if j["url"]]
+
+
+def _himalayas_jobs() -> list[dict]:
+    data = _get_json(HIMALAYAS_URL)
+    jobs = []
+    for item in data.get("jobs", []):
+        title = item.get("title") or ""
+        if _is_senior(title) or _is_senior(" " + str(item.get("seniority") or []) + " "):
+            continue
+        description = _clean_html(item.get("description") or item.get("excerpt") or "")
+        cats = item.get("categories") or []
+        tags = " ".join(cats) if isinstance(cats, list) else str(cats)
+        if not _is_tech_job(title, tags):
+            continue
+        skills = _found_skills(f"{title} {tags} {description}")
+        if not set(skills) & HARD_SKILLS:
+            continue
+        emp = str(item.get("employmentType") or "").lower()
+        if "part" in emp:
+            continue
+        job_type = "Internship" if "intern" in title.lower() else "Full-time"
+        spots = item.get("locationRestrictions") or []
+        location = ", ".join(str(s) for s in spots[:2]) if spots else "Remote"
+        jobs.append(_make_job(
+            title=title,
+            company=item.get("companyName"),
+            location=location,
+            description=description,
+            skills=skills,
+            job_type=job_type,
+            work_mode="Remote",
             salary="",
-            source="Arbeitnow",
-            url=item.get("url") or "",
+            source="Himalayas",
+            url=item.get("applicationLink") or item.get("guid") or "",
         ))
     return [j for j in jobs if j["url"]]
 
@@ -201,7 +322,7 @@ def fetch_live_jobs() -> list[dict]:
     """Download jobs from all sources. A failed source is skipped."""
     jobs = []
     seen = set()
-    for fetcher in (_remotive_jobs, _arbeitnow_jobs):
+    for fetcher in (_remotive_jobs, _arbeitnow_jobs, _jobicy_jobs, _remoteok_jobs, _himalayas_jobs):
         try:
             found = fetcher()
         except Exception as exc:  # network or format problem with one site
@@ -212,6 +333,8 @@ def fetch_live_jobs() -> list[dict]:
                 continue
             seen.add(job["url"])
             jobs.append(job)
+            if len(jobs) >= MAX_LIVE_JOBS:
+                return jobs
     return jobs
 
 
