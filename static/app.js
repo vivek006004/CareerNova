@@ -1597,7 +1597,14 @@ async function renderAptitude() {
 
 /* ---------- jobs ---------- */
 
-const jobState = { recs: [], all: [], saved: [], apps: [], appCounts: {}, appFilter: "All", tab: "rec", recError: "" };
+const jobState = { recs: [], all: [], saved: [], apps: [], appCounts: {}, appFilter: "All", tab: "rec", recError: "", updatedAt: "", live: 0 };
+
+function jobUpdatedText() {
+  if (!jobState.updatedAt) return "Live jobs are loading from the internet.";
+  const d = new Date(jobState.updatedAt);
+  const when = isNaN(d) ? jobState.updatedAt : d.toLocaleString();
+  return `Jobs updated: ${when}` + (jobState.live ? ` · ${jobState.live} live jobs from job sites` : "");
+}
 const APP_STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
 
 function jobCard(j, opts = {}) {
@@ -1609,10 +1616,11 @@ function jobCard(j, opts = {}) {
     <div class="job-head">
       <div>
         <b>${esc(j.title)}</b> · ${esc(j.company)}
-        <div class="muted">${esc(j.location)} · ${esc(j.work_mode || "")} · ${esc(j.job_type || "")} · ${j.experience_months} months experience${j.salary ? " · " + esc(j.salary) : ""}</div>
+        <div class="muted">${esc(j.location)} · ${esc(j.work_mode || "")} · ${esc(j.job_type || "")} · ${j.experience_months} months experience${j.salary ? " · " + esc(j.salary) : ""}${j.source ? " · via " + esc(j.source) : ""}</div>
       </div>
       <div class="job-actions">
         ${score ? `<div class="job-score"><b>${j.score}%</b><span class="chip ${scoreColor}">${esc(j.level || "")}</span></div>` : ""}
+        ${j.url ? `<a class="btn small primary" href="${esc(j.url)}" target="_blank" rel="noopener">View job</a>` : ""}
         <button class="btn small ${saved ? "" : "ghost"}" type="button" data-save="${id}">${saved ? "Saved" : "Save job"}</button>
       </div>
     </div>
@@ -1765,7 +1773,8 @@ function drawJobs() {
     stats.innerHTML = `
       <div class="stat"><span class="muted">Jobs found</span><b>${jobState.all.length}</b><span class="muted">${jobState.recs.length} matched to your profile</span></div>
       <div class="stat"><span class="muted">Strong matches</span><b>${strong}</b><span class="muted">score 75% or more</span></div>
-      <div class="stat"><span class="muted">Saved jobs</span><b>${jobState.saved.length}</b><span class="muted">${top ? "Top pick: " + esc(top.title) : "Save jobs to apply later"}</span></div>`;
+      <div class="stat"><span class="muted">Saved jobs</span><b>${jobState.saved.length}</b><span class="muted">${top ? "Top pick: " + esc(top.title) : "Save jobs to apply later"}</span></div>
+      <div class="stat"><span class="muted">Live from job sites</span><b>${jobState.live}</b><span class="muted">${jobState.updatedAt ? "Updated " + esc(new Date(jobState.updatedAt).toLocaleString()) : "Auto-updates every 6 hours"}</span></div>`;
   }
   if (!list.length) {
     if (jobState.tab === "rec") {
@@ -1821,8 +1830,27 @@ async function renderJobs() {
         <button class="tab" type="button" data-jtab="apps">Applications</button>
       </div>
       <div class="muted">Target role: ${esc(p.target_role || "not set")} · Skills: ${Object.keys(p.skills || {}).length}</div>
+      <div class="job-actions">
+        <span class="muted" id="jobUpdated"></span>
+        <button class="btn small ghost" id="jobRefresh" type="button">Refresh jobs</button>
+      </div>
     </div>
     <div id="jobOut" style="margin-top:16px"><p class="muted">Loading jobs...</p></div>`;
+
+  $("#jobRefresh").addEventListener("click", async () => {
+    const btn = $("#jobRefresh");
+    btn.disabled = true;
+    btn.textContent = "Refreshing...";
+    try {
+      const res = await api("/jobs/refresh", { method: "POST" });
+      toast(`Jobs updated: ${res.live_jobs} live jobs.`);
+      await renderJobs();
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+      btn.textContent = "Refresh jobs";
+    }
+  });
 
   ["jobQ", "jobLoc", "jobMode", "jobType", "jobSort"].forEach(id => {
     $("#" + id).addEventListener(id === "jobQ" ? "input" : "change", drawJobs);
@@ -1844,6 +1872,10 @@ async function renderJobs() {
     jobState.recError = recData.error || "";
     jobState.all = searchData.jobs || [];
     jobState.saved = savedData.jobs || [];
+    jobState.updatedAt = searchData.updated_at || recData.updated_at || "";
+    jobState.live = searchData.live_jobs ?? recData.live_jobs ?? 0;
+    const updatedEl = $("#jobUpdated");
+    if (updatedEl) updatedEl.textContent = jobUpdatedText();
     jobState.tab = jobState.recs.length ? "rec" : "all";
     view().querySelectorAll("[data-jtab]").forEach(b => b.classList.toggle("active", b.dataset.jtab === jobState.tab));
     const locs = [...new Set([...jobState.all.map(j => j.location), ...jobState.recs.map(j => j.location)].filter(Boolean))].sort();

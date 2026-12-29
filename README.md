@@ -130,6 +130,21 @@ Other settings:
 | `CN_SMTP_USER` | Mail server login name | empty |
 | `CN_SMTP_PASSWORD` | Mail server password, or an app password | empty |
 | `CN_SMTP_FROM` | Sender address on the reset email | `CN_SMTP_USER` |
+| `CN_JOB_SYNC_HOURS` | How often live jobs download from the internet | `6` |
+| `CN_JOB_SYNC` | Set `off` to stop the automatic job download | on |
+
+## Live jobs
+
+The Job recommendations page gets real jobs from two free job sites:
+[Remotive](https://remotive.com/api/remote-jobs) (remote jobs) and
+[Arbeitnow](https://www.arbeitnow.com/api/job-board-api). No API key is
+needed. The server downloads them at startup and again every 6 hours. Each
+job keeps the skills it asks for, so the match score works on live jobs too.
+
+Students can press **Refresh jobs** on the page to download new jobs at once.
+The page shows the last update time and a **View job** button that opens the
+full post on the job site. Saved jobs stay in the list even if the job site
+removes the post.
 
 ## Forgot password
 

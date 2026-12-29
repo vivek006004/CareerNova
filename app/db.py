@@ -146,7 +146,13 @@ CREATE TABLE IF NOT EXISTS jobs (
     skills TEXT NOT NULL,
     job_type TEXT NOT NULL DEFAULT 'Full-time',
     work_mode TEXT NOT NULL DEFAULT 'On-site',
-    salary TEXT NOT NULL DEFAULT ''
+    salary TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS recommendations (
     id __PK__,
@@ -331,7 +337,8 @@ def get_conn():
     if using_postgres():
         return PostgresConn()
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    # check_same_thread=False: FastAPI may close the connection on another thread.
+    conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -395,6 +402,8 @@ def _sync_jobs(conn):
         ("job_type", "TEXT NOT NULL DEFAULT 'Full-time'"),
         ("work_mode", "TEXT NOT NULL DEFAULT 'On-site'"),
         ("salary", "TEXT NOT NULL DEFAULT ''"),
+        ("source", "TEXT NOT NULL DEFAULT ''"),
+        ("url", "TEXT NOT NULL DEFAULT ''"),
     ):
         if name not in columns:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")

@@ -18,6 +18,14 @@ def _job_skills(job):
     return json.loads(job["skills"] or "[]")
 
 
+def _col(job, name):
+    """Read an optional column from old databases."""
+    try:
+        return job[name] or ""
+    except (IndexError, KeyError):
+        return ""
+
+
 def job_public(job, saved=False):
     """Job details that are safe to show in lists."""
     return {
@@ -31,6 +39,8 @@ def job_public(job, saved=False):
         "job_type": job["job_type"],
         "work_mode": job["work_mode"],
         "salary": job["salary"],
+        "source": _col(job, "source"),
+        "url": _col(job, "url"),
         "saved": bool(saved),
     }
 
@@ -87,7 +97,8 @@ def recommend(profile, jobs, limit: int = 5, q: str = "", location: str = "",
         missing = sorted(job_skills - profile_skills)
         coverage = len(matched) / len(job_skills) if job_skills else 0.0
         role_match = bool(target) and target.lower() in job_text.lower()
-        role_bonus = 0.15 if role_match else 0.0
+        title_match = bool(target) and target.lower() in job["title"].lower()
+        role_bonus = 0.30 if title_match else (0.15 if role_match else 0.0)
         match = round((0.45 * text_score + 0.45 * coverage + role_bonus) * 100, 1)
         if match <= 0 or match < min_score:
             continue
@@ -106,12 +117,14 @@ def recommend(profile, jobs, limit: int = 5, q: str = "", location: str = "",
             "job_type": job["job_type"],
             "work_mode": job["work_mode"],
             "salary": job["salary"],
+            "source": _col(job, "source"),
+            "url": _col(job, "url"),
             "score": match,
             "level": _level(match),
             "breakdown": {
                 "skills": round(coverage * 100, 1),
                 "profile": round(text_score * 100, 1),
-                "role": role_match,
+                "role": role_match or title_match,
             },
             "matched_skills": matched,
             "missing_skills": missing,

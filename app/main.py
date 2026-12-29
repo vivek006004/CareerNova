@@ -1,7 +1,10 @@
 """CareerNova AI backend: FastAPI app with auth and the five modules."""
 import io
 import json
+import os
 import random
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -10,7 +13,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response, Streamin
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 
-from . import db, notify, security, social_auth
+from . import db, job_feed, notify, security, social_auth
 from .modules import aptitude, interview, jobs, resume, skillgap
 from .seed_data import ROLES
 
@@ -18,9 +21,33 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 app = FastAPI(title="CareerNova AI", version="0.1.0")
 
 
+_job_sync_started = False
+
+
+def _job_sync_worker():
+    """Keep job listings fresh: fetch at startup, then check again every hour."""
+    time.sleep(3)
+    while True:
+        try:
+            conn = db.get_conn()
+            try:
+                result = job_feed.auto_sync(conn)
+                if result.get("updated"):
+                    print(f"[CareerNova] Live jobs updated: {result.get('live_jobs')} jobs.")
+            finally:
+                conn.close()
+        except Exception as exc:
+            print(f"[CareerNova] Job update failed: {exc}")
+        time.sleep(3600)
+
+
 @app.on_event("startup")
 def startup():
+    global _job_sync_started
     db.init_db()
+    if not _job_sync_started and os.environ.get("CN_JOB_SYNC", "").lower() not in ("0", "off", "false", "no"):
+        _job_sync_started = True
+        threading.Thread(target=_job_sync_worker, daemon=True).start()
 
 
 def get_db():
@@ -866,7 +893,29 @@ def recommend_jobs(q: str = "", location: str = "", work_mode: str = "",
         )
     log_progress(conn, user["id"], "jobs", f"Viewed {len(results)} job recommendations.")
     conn.commit()
-    return {"recommendations": results, "total_jobs": len(job_rows)}
+    meta = job_feed.get_meta(conn)
+    return {
+        "recommendations": results,
+        "total_jobs": len(job_rows),
+        "live_jobs": int(meta.get("jobs_live") or 0),
+        "updated_at": meta.get("jobs_synced_at", ""),
+    }
+
+
+@app.post("/api/jobs/refresh")
+def refresh_live_jobs(user=Depends(current_user), conn=Depends(get_db)):
+    """Fetch fresh jobs from the internet now (at most once a minute)."""
+    result = job_feed.refresh_jobs(conn, force=True, min_gap_minutes=1)
+    if result.get("error"):
+        raise HTTPException(503, "Could not reach the job sites. Check your internet and try again.")
+    total = conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+    return {
+        "ok": True,
+        "updated": bool(result.get("updated")),
+        "live_jobs": int(result.get("live_jobs") or 0),
+        "total_jobs": total,
+        "updated_at": result.get("synced_at", ""),
+    }
 
 
 @app.get("/api/jobs/search")
@@ -881,10 +930,13 @@ def search_jobs(q: str = "", location: str = "", work_mode: str = "",
         job_rows, q=q, location=location, work_mode=work_mode, job_type=job_type,
         sort=sort, limit=0, saved_ids=saved_ids,
     )
+    meta = job_feed.get_meta(conn)
     return {
         "jobs": found[:limit] if limit > 0 else found,
         "total": len(found),
         "total_jobs": len(job_rows),
+        "live_jobs": int(meta.get("jobs_live") or 0),
+        "updated_at": meta.get("jobs_synced_at", ""),
         "locations": sorted({row["location"] for row in job_rows if row["location"]}),
         "work_modes": jobs.WORK_MODES,
         "job_types": jobs.JOB_TYPES,
