@@ -1,14 +1,15 @@
 """Login with Google, Apple and phone number.
 
 Google and Apple need keys in .env (see README). Phone login sends a 6-digit
-code by SMS when Twilio keys are set; without them the code goes to the
-server window (local mode).
+code by SMS when Twilio keys are set; without them the code shows on the
+login page and in the log (local mode).
 """
 import base64
 import json
 import os
 import secrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -147,6 +148,9 @@ def apple_user(id_token):
 
 def normalize_phone(raw):
     digits = "".join(ch for ch in str(raw) if ch.isdigit())
+    if len(digits) == 10:
+        # A 10-digit number is an Indian number without the country code.
+        digits = "91" + digits
     if len(digits) < 10 or len(digits) > 15:
         raise ValueError("Type your phone number with the country code, for example +91 98765 43210.")
     return "+" + digits
@@ -172,10 +176,22 @@ def send_sms_code(phone, code, minutes):
     try:
         with urllib.request.urlopen(req, timeout=20) as res:
             res.read()
+    except urllib.error.HTTPError as exc:
+        # Twilio sends a short reason in the reply. Pass it on to the user.
+        reason = ""
+        try:
+            reason = json.loads(exc.read().decode("utf-8", "replace")).get("message", "")
+        except Exception:
+            pass
+        print(f"[CareerNova] Could not send the SMS to {phone}: {exc} {reason}")
+        _print_code(phone, code, minutes)
+        if reason:
+            return "console", f"Could not send the SMS. Twilio said: {reason}."
+        return "console", "Could not send the SMS. Check the Twilio keys in .env."
     except Exception as exc:  # SMS can fail for many reasons; keep the app running
         print(f"[CareerNova] Could not send the SMS to {phone}: {exc}")
         _print_code(phone, code, minutes)
-        return "console", "Cannot send the SMS. Check the Twilio keys in .env."
+        return "console", "Could not send the SMS. Check the Twilio keys in .env."
     print(f"[CareerNova] Login code sent by SMS to {phone}.")
     return "sms", None
 

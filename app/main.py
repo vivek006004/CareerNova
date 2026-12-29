@@ -417,11 +417,12 @@ def phone_start(payload: PhoneStartIn, conn=Depends(get_db)):
     delivery, error = social_auth.send_sms_code(phone, code, PHONE_CODE_MINUTES)
     if delivery == "sms":
         message = f"We sent a 6-digit code to {phone}. It works for {PHONE_CODE_MINUTES} minutes."
-    elif error:
-        message = f"{error} The code is in the server window instead."
-    else:
-        message = f"SMS is not set up, so the code is in the server window. It works for {PHONE_CODE_MINUTES} minutes."
-    return {"ok": True, "delivery": delivery, "message": message, "phone": phone}
+        return {"ok": True, "delivery": delivery, "message": message, "phone": phone}
+    # No SMS went out. Show the code on the page so the login still works here.
+    reason = error or "SMS is not set up on this computer."
+    message = f"{reason} Your code is {code}. It works for {PHONE_CODE_MINUTES} minutes."
+    print(f"[CareerNova] {message}")
+    return {"ok": True, "delivery": delivery, "message": message, "phone": phone, "dev_code": code}
 
 
 @app.post("/api/auth/phone/verify")

@@ -193,12 +193,14 @@ $("#phoneForm").addEventListener("submit", async e => {
       $("#phoneStored").value = data.phone;
       $("#phoneStep2").classList.remove("hidden");
       $("#phoneSubmit").textContent = "Verify and log in";
-      $("#phoneNote").textContent = "Type the 6-digit code we sent. In local mode, the code shows in the server window.";
+      $("#phoneNote").textContent = data.dev_code
+        ? `SMS is not set up on this computer. Your code is ${data.dev_code}. Type it below.`
+        : `Type the 6-digit code we sent to ${data.phone}.`;
       showAuthInfo(data.message);
       return;
     }
     const code = String(f.get("code") || "").trim();
-    if (code.length !== 6) return showAuthError("Type the 6-digit code.");
+    if (!/^\d{6}$/.test(code)) return showAuthError("Type the 6-digit code.");
     const data = await api("/auth/phone/verify", { method: "POST", body: { phone: $("#phoneStored").value, code } });
     await startSession(data.token, data.name);
   } catch (err) { showAuthError(err.message); }

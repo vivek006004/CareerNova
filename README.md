@@ -153,8 +153,10 @@ to move to the login card.
 
 The login card has three more ways to log in, plus email:
 
-- **Phone number**: works now. Without SMS keys, the 6-digit code shows in the
-  server window (local mode). The code works for 10 minutes and allows 5 tries.
+- **Phone number**: works now. With Twilio keys the 6-digit code goes by SMS.
+  Without keys, the code shows on the login page and in `data/server.log`
+  (local mode). The code works for 10 minutes and allows 5 tries. A 10-digit
+  number is taken as an Indian number (+91).
   A phone login makes a student account with the email
   `phone-<number>@phone.careernova.ai` and the name `Phone user <last 4 digits>`.
 - **Google**: needs keys from Google Cloud Console (free).
@@ -188,7 +190,12 @@ It is used to build the callback links.
 
 1. Make a Twilio account and get an account SID, auth token and a phone number.
 2. Fill in `.env`: `CN_TWILIO_ACCOUNT_SID`, `CN_TWILIO_AUTH_TOKEN`, `CN_TWILIO_FROM`.
-3. Restart the server. Without these keys, the code shows in the server window.
+3. Restart the server. Without these keys, the code shows on the login page.
+
+If Twilio is set up but the SMS does not arrive, the login page shows the
+reason Twilio gave, for example an unverified trial number. In a trial
+account, add the phone number under **Phone Numbers > Verified Caller IDs**
+first, or upgrade the account.
 
 Google and Apple login is not in the phone app (Kivy) yet. It works on the web
 page only.
