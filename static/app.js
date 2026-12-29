@@ -516,6 +516,20 @@ async function renderProfile() {
 
 const blankResume = { education: [{}], projects: [{}], experience: [] };
 
+const resumeTips = [
+  "Keep it one page. Use one column and plain headings like Summary, Skills, Projects, Education.",
+  "Write each point as: action verb + what you did + tool + result. Add a number when you can.",
+  "Add the skills from the job post. Group them by type, for example Languages, Libraries, Tools.",
+  "As a fresher, put Projects above Education. Two or three good projects are enough.",
+  "No photo, no skill bars, no graphics. Send a text PDF named Firstname_Lastname_Resume.pdf.",
+];
+
+function savedResumeList(resumes) {
+  return resumes.length
+    ? `<ul class="clean">${resumes.map(r => `<li>${esc(r.title)}<small>${esc(r.created_at)}</small></li>`).join("")}</ul>`
+    : '<p class="muted">No saved resume yet.</p>';
+}
+
 async function renderResume() {
   const { resumes } = await api("/resumes");
   state.resumes = resumes;
@@ -523,25 +537,30 @@ async function renderResume() {
 
   view().innerHTML = `
     <h2>Resume builder</h2>
-    <p class="section-note">Fill the form, save the resume, then download it as a PDF.</p>
+    <p class="section-note">Fill the form, save the resume, then download it as a PDF. The PDF follows the format that top companies and their screening systems read best.</p>
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">What top companies look for</h3>
+      <ul class="clean">${resumeTips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+    </div>
     <div class="card stack">
       <div class="row">
         <label>Resume title<input id="rTitle" value="My Resume" /></label>
         <label>Full name<input id="rName" value="${esc(state.user.name)}" /></label>
-        <label>Headline<input id="rHeadline" value="${p.target_role ? esc(p.target_role) + " Aspirant" : "Student"}" /></label>
+        <label>Headline<input id="rHeadline" value="${p.target_role ? esc(p.target_role) : "Student"}" /></label>
       </div>
       <div class="row">
         <label>Email<input id="rEmail" value="${esc(state.user.email)}" /></label>
         <label>Phone<input id="rPhone" placeholder="10 digit number" /></label>
+        <label>City<input id="rCity" placeholder="City, State" /></label>
       </div>
-      <label>Profile summary<textarea id="rSummary" placeholder="Short profile: education, strong skills and the role you want."></textarea></label>
-      <label>Skills (comma separated)<input id="rSkills" value="${esc(Object.keys(p.skills || {}).join(", "))}" /></label>
+      <div class="row">
+        <label>LinkedIn<input id="rLinkedin" placeholder="linkedin.com/in/yourname" /></label>
+        <label>GitHub or portfolio<input id="rGithub" placeholder="github.com/yourname" /></label>
+      </div>
+      <label>Summary<textarea id="rSummary" placeholder="2-3 lines: who you are, your strongest skills and the role you want."></textarea></label>
+      <small class="muted">Use action verbs and numbers in your points. Example: Built a model with Python and scikit-learn to predict scores, reached 85% accuracy.</small>
+      <label>Skills (group with | and label with :)<input id="rSkills" value="${esc(Object.keys(p.skills || {}).join(", "))}" placeholder="Languages: Python, SQL | Libraries: Pandas, NumPy | Tools: Git, GitHub" /></label>
 
-      <div>
-        <h3>Education</h3>
-        <div id="eduRows" class="rowset"></div>
-        <button class="btn small" type="button" data-add="edu">Add education</button>
-      </div>
       <div>
         <h3>Projects</h3>
         <div id="projRows" class="rowset"></div>
@@ -552,6 +571,15 @@ async function renderResume() {
         <div id="expRows" class="rowset"></div>
         <button class="btn small" type="button" data-add="exp">Add experience</button>
       </div>
+      <div>
+        <h3>Education</h3>
+        <div id="eduRows" class="rowset"></div>
+        <button class="btn small" type="button" data-add="edu">Add education</button>
+      </div>
+      <div>
+        <h3>Achievements and certifications</h3>
+        <label>One per line<textarea id="rAchievements" rows="2" placeholder="Example: Solved 300+ problems on LeetCode.&#10;Example: Machine Learning certificate, Coursera, 2025."></textarea></label>
+      </div>
 
       <div class="row">
         <button class="btn primary" id="saveResume" type="button">Save resume</button>
@@ -560,7 +588,7 @@ async function renderResume() {
     </div>
     <div class="card" style="margin-top:16px">
       <h3 style="margin-top:0">Saved resumes</h3>
-      ${resumes.length ? `<ul class="clean">${resumes.map(r => `<li>${esc(r.title)}<small>${esc(r.created_at)}</small></li>`).join("")}</ul>` : '<p class="muted">No saved resume yet.</p>'}
+      <div id="savedResumes">${savedResumeList(resumes)}</div>
     </div>`;
 
   const rows = { edu: required => {
@@ -569,15 +597,17 @@ async function renderResume() {
     line.innerHTML = `<input placeholder="Degree" data-k="degree" value="${esc(required.degree || "")}" />
       <input placeholder="Institute" data-k="institute" value="${esc(required.institute || "")}" />
       <input placeholder="Year" data-k="year" value="${esc(required.year || "")}" />
-      <input placeholder="Score" data-k="score" value="${esc(required.score || "")}" />
+      <input placeholder="Score / CGPA" data-k="score" value="${esc(required.score || "")}" />
       <button class="btn small" type="button">Remove</button>`;
     line.querySelector("button").addEventListener("click", () => line.remove());
     $("#eduRows").appendChild(line);
   }, proj: required => {
     const line = document.createElement("div");
     line.className = "line";
-    line.innerHTML = `<input placeholder="Project title" data-k="title" value="${esc(required.title || "")}" style="grid-column: span 2" />
-      <input placeholder="Description and tools" data-k="description" value="${esc(required.description || "")}" style="grid-column: span 3" />
+    line.innerHTML = `<input placeholder="Project title" data-k="title" value="${esc(required.title || "")}" />
+      <input placeholder="Tools used (Python, pandas)" data-k="tech" value="${esc(required.tech || "")}" />
+      <input placeholder="Code or live link (optional)" data-k="link" value="${esc(required.link || "")}" />
+      <textarea rows="2" placeholder="One point per line. Start with an action verb and add the result." data-k="description">${esc(required.description || "")}</textarea>
       <button class="btn small" type="button">Remove</button>`;
     line.querySelector("button").addEventListener("click", () => line.remove());
     $("#projRows").appendChild(line);
@@ -586,8 +616,8 @@ async function renderResume() {
     line.className = "line";
     line.innerHTML = `<input placeholder="Role" data-k="title" value="${esc(required.title || "")}" />
       <input placeholder="Organisation" data-k="org" value="${esc(required.org || "")}" />
-      <input placeholder="Period" data-k="period" value="${esc(required.period || "")}" />
-      <input placeholder="What you did" data-k="description" value="${esc(required.description || "")}" style="grid-column: span 2" />
+      <input placeholder="Period (Jun 2025 - Aug 2025)" data-k="period" value="${esc(required.period || "")}" />
+      <textarea rows="2" placeholder="One point per line: what you did and the result." data-k="description">${esc(required.description || "")}</textarea>
       <button class="btn small" type="button">Remove</button>`;
     line.querySelector("button").addEventListener("click", () => line.remove());
     $("#expRows").appendChild(line);
@@ -603,16 +633,23 @@ async function renderResume() {
       keys.forEach(k => { const el = line.querySelector(`[data-k="${k}"]`); if (el) item[k] = el.value.trim(); });
       return item;
     }).filter(item => Object.values(item).some(Boolean));
+    const lines = value => value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const rawSkills = $("#rSkills").value.trim();
+    const skills = (rawSkills.includes("|") || rawSkills.includes(":"))
+      ? rawSkills.split("|").map(s => s.trim()).filter(Boolean)
+      : rawSkills.split(",").map(s => s.trim()).filter(Boolean);
 
     const body = {
       title: $("#rTitle").value || "My Resume",
       full_name: $("#rName").value, headline: $("#rHeadline").value,
-      email: $("#rEmail").value, phone: $("#rPhone").value,
+      email: $("#rEmail").value, phone: $("#rPhone").value, city: $("#rCity").value,
+      linkedin: $("#rLinkedin").value, github: $("#rGithub").value,
       summary: $("#rSummary").value,
-      skills: $("#rSkills").value.split(",").map(s => s.trim()).filter(Boolean),
-      education: collect("#eduRows", ["degree", "institute", "year", "score"]),
-      projects: collect("#projRows", ["title", "description"]),
+      skills,
+      projects: collect("#projRows", ["title", "tech", "link", "description"]),
       experience: collect("#expRows", ["title", "org", "period", "description"]),
+      education: collect("#eduRows", ["degree", "institute", "year", "score"]),
+      achievements: lines($("#rAchievements").value),
     };
     try {
       const res = await api("/resume", { method: "POST", body });
@@ -620,6 +657,7 @@ async function renderResume() {
       $("#downloadPdf").dataset.id = res.id;
       const { resumes } = await api("/resumes");
       state.resumes = resumes;
+      $("#savedResumes").innerHTML = savedResumeList(resumes);
       toast("Resume saved. You can download the PDF now.");
     } catch (err) { toast(err.message, true); }
   });
@@ -632,7 +670,8 @@ async function renderResume() {
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = `CareerNova_Resume_${id}.pdf`; a.click();
+    const name = ($("#rName").value || "Resume").replace(/[^a-zA-Z0-9 ]/g, "").trim().split(/\s+/).slice(0, 2).join("_") || "Resume";
+    a.href = url; a.download = `${name}_Resume.pdf`; a.click();
     URL.revokeObjectURL(url);
   });
 }

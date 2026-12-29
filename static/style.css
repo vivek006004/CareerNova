@@ -264,6 +264,7 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: upp
 
 .rowset { display: grid; gap: 8px; margin-bottom: 8px; }
 .rowset .line { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.rowset .line textarea { grid-column: 1 / -1; min-height: 58px; }
 
 /* aptitude quiz */
 .step-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; }

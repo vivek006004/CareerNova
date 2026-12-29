@@ -93,11 +93,15 @@ class ResumeIn(BaseModel):
     headline: str = ""
     email: str = ""
     phone: str = ""
+    city: str = ""
+    linkedin: str = ""
+    github: str = ""
     summary: str = ""
     education: list[dict] = []
     skills: list[str] = []
     projects: list[dict] = []
     experience: list[dict] = []
+    achievements: list[str] = []
 
 
 class AnalyseIn(BaseModel):
@@ -531,10 +535,13 @@ def resume_pdf(resume_id: int, user=Depends(current_user), conn=Depends(get_db))
     ).fetchone()
     if row is None:
         raise HTTPException(404, "Resume not found.")
-    pdf = resume.build_pdf(json.loads(row["content"]))
+    content = json.loads(row["content"])
+    pdf = resume.build_pdf(content)
+    name = "".join(ch for ch in str(content.get("full_name", "")) if ch.isalnum() or ch == " ").split()
+    safe = "_".join(name[:2]) or f"Resume_{resume_id}"
     return StreamingResponse(
         io.BytesIO(pdf), media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="resume_{resume_id}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{safe}_Resume.pdf"'},
     )
 
 
