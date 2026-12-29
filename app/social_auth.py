@@ -36,8 +36,23 @@ def apple_configured():
     ))
 
 
+def twilio_credentials():
+    """Account SID, sender number and the login name and password for Twilio.
+
+    Twilio accepts the account Auth Token, or an API key (SID and secret).
+    Return (account_sid, from_number, username, password) or None.
+    """
+    sid = _env("CN_TWILIO_ACCOUNT_SID")
+    sender = _env("CN_TWILIO_FROM")
+    username = _env("CN_TWILIO_API_KEY_SID") or sid
+    password = _env("CN_TWILIO_API_KEY_SECRET") or _env("CN_TWILIO_AUTH_TOKEN")
+    if sid and sender and username and password:
+        return sid, sender, username, password
+    return None
+
+
 def twilio_configured():
-    return all(_env(k) for k in ("CN_TWILIO_ACCOUNT_SID", "CN_TWILIO_AUTH_TOKEN", "CN_TWILIO_FROM"))
+    return twilio_credentials() is not None
 
 
 def providers():
@@ -166,13 +181,21 @@ def send_sms_code(phone, code, minutes):
         _print_code(phone, code, minutes)
         return "console", None
 
-    sid = _env("CN_TWILIO_ACCOUNT_SID")
-    auth_token = _env("CN_TWILIO_AUTH_TOKEN")
-    sender = _env("CN_TWILIO_FROM")
+    creds = twilio_credentials()
+    if creds is None:
+        _print_code(phone, code, minutes)
+        return "console", "SMS is not set up on this computer."
+    sid, sender, username, password = creds
+    if not sid.startswith("AC"):
+        # An API key SID (SK...) is not the account SID. Without the account
+        # SID Twilio has no URL to send the message.
+        print(f"[CareerNova] CN_TWILIO_ACCOUNT_SID starts with {sid[:2]!r}, not 'AC'.")
+        _print_code(phone, code, minutes)
+        return "console", "Could not send the SMS. CN_TWILIO_ACCOUNT_SID must be the Account SID that starts with AC."
     url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
     data = urllib.parse.urlencode({"To": phone, "From": sender, "Body": text}).encode()
     req = urllib.request.Request(url, data=data, method="POST")
-    req.add_header("Authorization", "Basic " + base64.b64encode(f"{sid}:{auth_token}".encode()).decode())
+    req.add_header("Authorization", "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode())
     try:
         with urllib.request.urlopen(req, timeout=20) as res:
             res.read()

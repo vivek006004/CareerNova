@@ -217,9 +217,14 @@ It is used to build the callback links.
 
 ### Set up SMS for phone login (Twilio)
 
-1. Make a Twilio account and get an account SID, auth token and a phone number.
-2. Fill in `.env`: `CN_TWILIO_ACCOUNT_SID`, `CN_TWILIO_AUTH_TOKEN`, `CN_TWILIO_FROM`.
-3. Restart the server. Without these keys, the code shows on the login page.
+1. Make a Twilio account and buy a phone number (or use the trial number).
+2. Copy the **Account SID** (it starts with `AC`) from the Twilio Console home
+   page under **Account Info**. An API key SID (starts with `SK`) is not the
+   account SID and cannot replace it.
+3. Fill in `.env`: `CN_TWILIO_ACCOUNT_SID`, `CN_TWILIO_FROM`, and one login:
+   either `CN_TWILIO_AUTH_TOKEN`, or `CN_TWILIO_API_KEY_SID` (starts with `SK`)
+   and `CN_TWILIO_API_KEY_SECRET`.
+4. Restart the server. Without these keys, the code shows on the login page.
 
 If Twilio is set up but the SMS does not arrive, the login page shows the
 reason Twilio gave, for example an unverified trial number. In a trial
