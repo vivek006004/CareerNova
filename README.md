@@ -183,9 +183,11 @@ to move to the login card.
 The login card has three more ways to log in, plus email:
 
 - **Phone number**: works now. With Twilio keys the 6-digit code goes by SMS.
-  Without keys, the code shows on the login page and in `data/server.log`
-  (local mode). The code works for 10 minutes and allows 5 tries. A 10-digit
-  number is taken as an Indian number (+91).
+  Without keys (or when the SMS fails), a green box on the login page shows the
+  6-digit code, and the code also goes to `data/server.log`. The code works for
+  10 minutes and allows 5 tries. A 10-digit number is taken as an Indian
+  number (+91).
+- **Email**: always works. Use **Log in** or **Register** below the buttons.
   A phone login makes a student account with the email
   `phone-<number>@phone.careernova.ai` and the name `Phone user <last 4 digits>`.
 - **Google**: needs keys from Google Cloud Console (free).

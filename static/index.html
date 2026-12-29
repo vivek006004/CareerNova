@@ -127,6 +127,7 @@
             Continue with phone number
           </button>
         </div>
+        <p id="googleHint" class="provider-hint hidden">Google login is off. Use email or phone number below.</p>
 
         <div class="divider"><span>or use email</span></div>
 
@@ -147,9 +148,10 @@
           <button class="btn primary" type="submit">Create account</button>
         </form>
         <form id="phoneForm" class="stack hidden">
-          <p id="phoneNote" class="muted" style="margin:0">Type your phone number with the country code. We will send you a 6-digit code.</p>
+          <p id="phoneNote" class="muted" style="margin:0">Type your phone number. We will show your 6-digit code on this screen.</p>
           <label>Phone number<input name="phone" type="tel" required placeholder="+91 98765 43210" /></label>
           <div id="phoneStep2" class="stack hidden">
+            <div id="phoneCodeBox" class="otp-box hidden" aria-live="polite"></div>
             <label>6-digit code<input name="code" inputmode="numeric" maxlength="6" placeholder="123456" /></label>
           </div>
           <input type="hidden" id="phoneStored" />

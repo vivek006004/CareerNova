@@ -69,9 +69,24 @@ function hideAuthMessages() {
   $("#authInfo").classList.add("hidden");
 }
 
+function showPhoneCode(code) {
+  const box = $("#phoneCodeBox");
+  if (!box) return;
+  box.innerHTML = `<small>Your login code</small><strong>${esc(code)}</strong>`;
+  box.classList.remove("hidden");
+}
+
+function hidePhoneCode() {
+  const box = $("#phoneCodeBox");
+  if (!box) return;
+  box.innerHTML = "";
+  box.classList.add("hidden");
+}
+
 function hidePhoneForm() {
   const phone = $("#phoneForm");
   if (phone) phone.classList.add("hidden");
+  hidePhoneCode();
   const tabs = $("#authTabs");
   if (tabs) tabs.classList.remove("hidden");
 }
@@ -154,6 +169,8 @@ let socialProviders = { google: false, apple: false, phone: true, sms: false };
 
 async function loadProviders() {
   try { socialProviders = await api("/auth/providers"); } catch (_) { /* keep the defaults */ }
+  const hint = $("#googleHint");
+  if (hint) hint.classList.toggle("hidden", !!socialProviders.google);
 }
 
 function startOAuth(provider) {
@@ -176,8 +193,9 @@ $("#phoneBtn").addEventListener("click", () => {
   $("#phoneForm").classList.remove("hidden");
   $("#phoneForm").reset();
   $("#phoneStep2").classList.add("hidden");
+  hidePhoneCode();
   $("#phoneSubmit").textContent = "Send code";
-  $("#phoneNote").textContent = "Type your phone number with the country code. We will send you a 6-digit code.";
+  $("#phoneNote").textContent = "Type your phone number. We will show your 6-digit code on this screen.";
   hideAuthMessages();
 });
 
@@ -193,10 +211,15 @@ $("#phoneForm").addEventListener("submit", async e => {
       $("#phoneStored").value = data.phone;
       $("#phoneStep2").classList.remove("hidden");
       $("#phoneSubmit").textContent = "Verify and log in";
-      $("#phoneNote").textContent = data.dev_code
-        ? `SMS is not set up on this computer. Your code is ${data.dev_code}. Type it below.`
-        : `Type the 6-digit code we sent to ${data.phone}.`;
-      showAuthInfo(data.message);
+      if (data.dev_code) {
+        showPhoneCode(data.dev_code);
+        $("#phoneNote").textContent = "SMS is off, so your code is shown here. It works for 10 minutes.";
+        hideAuthMessages();
+      } else {
+        hidePhoneCode();
+        $("#phoneNote").textContent = `Type the 6-digit code we sent to ${data.phone}.`;
+        showAuthInfo(data.message);
+      }
       return;
     }
     const code = String(f.get("code") || "").trim();
