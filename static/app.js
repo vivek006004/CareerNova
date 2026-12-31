@@ -164,6 +164,7 @@ const AUTH_ERRORS = {
   google_cancelled: "Google login was cancelled. Please try again.",
   apple_cancelled: "Apple login was cancelled. Please try again.",
   google_failed: "Google login did not work. Please try again.",
+  google_needs_https: "Google login needs an https link. On a phone, open the https site link (for example an ngrok or Cloudflare tunnel link) or set CN_PUBLIC_URL in .env. See README.",
   apple_failed: "Apple login did not work. Please try again.",
   state: "This login link is old or was used. Please try again.",
 };

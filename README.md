@@ -219,16 +219,44 @@ The login card has three more ways to log in, plus email:
 - **Apple**: needs a paid Apple Developer account and a Sign in with Apple key.
 
 Set `CN_PUBLIC_URL` to your site address (for example
-`https://careernova.onrender.com`, or `http://127.0.0.1:8000` on your computer).
-It is used to build the callback links.
+`https://careernova.onrender.com`, `http://127.0.0.1:8000` on your computer,
+or an https tunnel link for a phone). It is used to build the callback links
+and the links that bring you back to the site after login.
+
+If `CN_PUBLIC_URL` is empty, the app uses the address in the browser. That
+works for phone login on Wi-Fi. Google login on a phone needs more, because
+Google does not accept a Wi-Fi address like `http://192.168.1.4:8000` (it
+needs https, or `localhost` / `127.0.0.1`).
+
+### Google login on a phone on the same Wi-Fi
+
+1. Start a free https tunnel to port 8000. Pick one:
+   - Cloudflare Tunnel: install `cloudflared`, then run
+     `cloudflared tunnel --url http://127.0.0.1:8000`. It prints a link like
+     `https://random-words.trycloudflare.com`.
+   - ngrok: make a free account, install `ngrok`, then run
+     `ngrok http 8000`. It gives a link like `https://your-name.ngrok-free.app`.
+2. In Google Cloud Console > **Credentials** > your OAuth client, add the
+   redirect URI: `https://<tunnel-link>/api/auth/google/callback`. Keep the
+   local line `http://127.0.0.1:8000/api/auth/google/callback` too.
+3. In `.env` set `CN_PUBLIC_URL=https://<tunnel-link>` and restart the server.
+4. On the phone, open that same https tunnel link and press **Continue with
+   Google**.
+
+The tunnel link changes each time you start the tunnel (unless you use a paid
+fixed domain). When it changes, update `CN_PUBLIC_URL` and the redirect URI.
+Without the tunnel, Google login works only on this computer
+(`http://127.0.0.1:8000`); email and phone login still work on the phone.
 
 ### Set up Google login
 
 1. Open https://console.cloud.google.com and pick or make a project.
 2. Open **APIs & Services > OAuth consent screen** and fill the basic fields.
 3. Open **Credentials > Create credentials > OAuth client ID > Web application**.
-4. Add the redirect URI: `https://your-site/api/auth/google/callback`
-   (or `http://127.0.0.1:8000/api/auth/google/callback` for local tests).
+4. Add the redirect URI: `https://your-site/api/auth/google/callback`.
+   For this computer add `http://127.0.0.1:8000/api/auth/google/callback`.
+   For a phone on Wi-Fi add `https://<tunnel-link>/api/auth/google/callback`
+   (see the section above). Google takes only https links, except localhost.
 5. Copy the client ID and client secret into `.env`:
    `CN_GOOGLE_CLIENT_ID=...` and `CN_GOOGLE_CLIENT_SECRET=...`.
 6. Restart the server.

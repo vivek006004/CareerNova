@@ -22,8 +22,22 @@ def public_url():
     return _env("CN_PUBLIC_URL", "http://127.0.0.1:8000").rstrip("/")
 
 
-def callback_url(provider):
-    return f"{public_url()}/api/auth/{provider}/callback"
+def callback_url(provider, base=None):
+    return f"{(base or public_url()).rstrip('/')}/api/auth/{provider}/callback"
+
+
+def is_localhost(url):
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return host in ("localhost", "127.0.0.1", "::1")
+
+
+def is_https(url):
+    return urllib.parse.urlsplit(url).scheme == "https"
+
+
+def google_allows(url):
+    """Google accepts HTTP only for localhost and 127.0.0.1. Other hosts need HTTPS."""
+    return is_https(url) or is_localhost(url)
 
 
 def google_configured():
@@ -70,10 +84,10 @@ def random_state():
 
 # ---------- Google ----------
 
-def google_auth_url(state):
+def google_auth_url(state, redirect_uri=None):
     query = urllib.parse.urlencode({
         "client_id": _env("CN_GOOGLE_CLIENT_ID"),
-        "redirect_uri": callback_url("google"),
+        "redirect_uri": redirect_uri or callback_url("google"),
         "response_type": "code",
         "scope": "openid email profile",
         "state": state,
@@ -82,13 +96,13 @@ def google_auth_url(state):
     return "https://accounts.google.com/o/oauth2/v2/auth?" + query
 
 
-def google_user(code):
+def google_user(code, redirect_uri=None):
     """Swap the Google code for a token, then read the profile. Return (email, name)."""
     data = urllib.parse.urlencode({
         "code": code,
         "client_id": _env("CN_GOOGLE_CLIENT_ID"),
         "client_secret": _env("CN_GOOGLE_CLIENT_SECRET"),
-        "redirect_uri": callback_url("google"),
+        "redirect_uri": redirect_uri or callback_url("google"),
         "grant_type": "authorization_code",
     }).encode()
     req = urllib.request.Request("https://oauth2.googleapis.com/token", data=data, method="POST")
@@ -107,10 +121,10 @@ def google_user(code):
 
 # ---------- Apple ----------
 
-def apple_auth_url(state):
+def apple_auth_url(state, redirect_uri=None):
     query = urllib.parse.urlencode({
         "client_id": _env("CN_APPLE_CLIENT_ID"),
-        "redirect_uri": callback_url("apple"),
+        "redirect_uri": redirect_uri or callback_url("apple"),
         "response_type": "code id_token",
         "scope": "name email",
         "response_mode": "form_post",

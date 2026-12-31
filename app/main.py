@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
@@ -352,12 +352,30 @@ def _check_state(conn, state, provider):
     return str(row["expires_at"]) >= _now_text()
 
 
-def _login_redirect(token):
-    return RedirectResponse(f"{social_auth.public_url()}/?oauth_token={token}", status_code=302)
+def _base_url(request):
+    """Site address for links sent back to the browser.
+
+    CN_PUBLIC_URL wins when it is set. Otherwise use the address the browser
+    used to reach us, so a phone on the same Wi-Fi stays on the Wi-Fi address
+    and a tunnel keeps its https address.
+    """
+    if os.environ.get("CN_PUBLIC_URL", "").strip():
+        return social_auth.public_url()
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto not in ("http", "https"):
+        proto = request.url.scheme
+    host = (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+    if not host:
+        host = request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}".rstrip("/")
 
 
-def _login_failed(code):
-    return RedirectResponse(f"{social_auth.public_url()}/?auth_error={code}", status_code=302)
+def _login_redirect(token, request):
+    return RedirectResponse(f"{_base_url(request)}/?oauth_token={token}", status_code=302)
+
+
+def _login_failed(code, request):
+    return RedirectResponse(f"{_base_url(request)}/?auth_error={code}", status_code=302)
 
 
 @app.get("/api/auth/providers")
@@ -366,53 +384,65 @@ def auth_providers():
 
 
 @app.get("/api/auth/google/start")
-def google_start(conn=Depends(get_db)):
+def google_start(request: Request, conn=Depends(get_db)):
     if not social_auth.google_configured():
-        return _login_failed("google_not_set")
-    return RedirectResponse(social_auth.google_auth_url(_save_state(conn, "google")), status_code=302)
+        return _login_failed("google_not_set", request)
+    base = _base_url(request)
+    if not social_auth.google_allows(base):
+        # Google says no to http://192.168.x.x and other plain-HTTP hosts.
+        return _login_failed("google_needs_https", request)
+    redirect_uri = social_auth.callback_url("google", base)
+    return RedirectResponse(
+        social_auth.google_auth_url(_save_state(conn, "google"), redirect_uri), status_code=302
+    )
 
 
 @app.get("/api/auth/google/callback")
-def google_callback(code: str = "", state: str = "", error: str = "", conn=Depends(get_db)):
+def google_callback(request: Request, code: str = "", state: str = "", error: str = "",
+                    conn=Depends(get_db)):
     if error or not code:
-        return _login_failed("google_cancelled")
+        return _login_failed("google_cancelled", request)
     if not social_auth.google_configured():
-        return _login_failed("google_not_set")
+        return _login_failed("google_not_set", request)
     if not _check_state(conn, state, "google"):
-        return _login_failed("state")
+        return _login_failed("state", request)
+    redirect_uri = social_auth.callback_url("google", _base_url(request))
     try:
-        email, name = social_auth.google_user(code)
+        email, name = social_auth.google_user(code, redirect_uri)
     except Exception as exc:
         print(f"[CareerNova] Google login failed: {exc}")
-        return _login_failed("google_failed")
+        return _login_failed("google_failed", request)
     user = _find_or_create_user(conn, email, name)
     token = _issue_token(conn, user["id"])
     log_progress(conn, user["id"], "login", "Google login")
     conn.commit()
-    return _login_redirect(token)
+    return _login_redirect(token, request)
 
 
 @app.get("/api/auth/apple/start")
-def apple_start(conn=Depends(get_db)):
+def apple_start(request: Request, conn=Depends(get_db)):
     if not social_auth.apple_configured():
-        return _login_failed("apple_not_set")
-    return RedirectResponse(social_auth.apple_auth_url(_save_state(conn, "apple")), status_code=302)
+        return _login_failed("apple_not_set", request)
+    redirect_uri = social_auth.callback_url("apple", _base_url(request))
+    return RedirectResponse(
+        social_auth.apple_auth_url(_save_state(conn, "apple"), redirect_uri), status_code=302
+    )
 
 
 @app.post("/api/auth/apple/callback")
-def apple_callback(state: str = Form(""), id_token: str = Form(""), user: str = Form(""),
+def apple_callback(request: Request, state: str = Form(""), id_token: str = Form(""), user: str = Form(""),
                    error: str = Form(""), conn=Depends(get_db)):
     if error or not id_token:
-        return _login_failed("apple_cancelled")
+        return _login_failed("apple_cancelled", request)
     if not social_auth.apple_configured():
-        return _login_failed("apple_not_set")
+        return _login_failed("apple_not_set", request)
     if not _check_state(conn, state, "apple"):
-        return _login_failed("state")
+        return _login_failed("state", request)
     try:
         email, name = social_auth.apple_user(id_token)
     except Exception as exc:
         print(f"[CareerNova] Apple login failed: {exc}")
-        return _login_failed("apple_failed")
+        return _login_failed("apple_failed", request)
     # Apple sends the person's name only on the first login, as JSON text.
     if user:
         try:
@@ -426,7 +456,7 @@ def apple_callback(state: str = Form(""), id_token: str = Form(""), user: str = 
     token = _issue_token(conn, account["id"])
     log_progress(conn, account["id"], "login", "Apple login")
     conn.commit()
-    return _login_redirect(token)
+    return _login_redirect(token, request)
 
 
 @app.post("/api/auth/phone/start")
