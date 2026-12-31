@@ -357,8 +357,12 @@ def fetch_live_jobs() -> list[dict]:
             continue
         for job in found:
             url = job.get("url") if isinstance(job, dict) else None
-            if not isinstance(url, str) or not url.strip() or url in seen:
+            if not isinstance(url, str) or url in seen:
                 continue
+            url = url.strip()
+            if not url.lower().startswith(("http://", "https://")):
+                continue
+            job["url"] = url
             seen.add(url)
             jobs.append(job)
             if len(jobs) >= MAX_LIVE_JOBS:

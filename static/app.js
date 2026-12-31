@@ -9,7 +9,10 @@ async function api(path, { method = "GET", body, raw = false } = {}) {
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (state.token) headers.Authorization = "Bearer " + state.token;
   const res = await fetch("/api" + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (res.status === 401) return logout();
+  if (res.status === 401) {
+    logout();
+    throw new Error("Session expired. Please log in again.");
+  }
   if (!res.ok) {
     let msg = "Request failed";
     try { const data = await res.json(); msg = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail); } catch (_) {}
@@ -1606,6 +1609,7 @@ function jobUpdatedText() {
   return `Jobs updated: ${when}` + (jobState.live ? ` · ${jobState.live} live jobs from job sites` : "");
 }
 const APP_STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
+const httpUrl = (u = "") => (/^https?:\/\//i.test(String(u).trim()) ? String(u).trim() : "");
 
 function jobCard(j, opts = {}) {
   const id = j.job_id ?? j.id;
@@ -1613,8 +1617,9 @@ function jobCard(j, opts = {}) {
   const score = opts.showScore && j.score !== undefined;
   const scoreColor = j.score >= 75 ? "good" : j.score >= 50 ? "" : "bad";
   // Live jobs have a direct post link. Sample jobs open a LinkedIn search for the same role.
-  const direct = Boolean(j.url);
-  const applyUrl = j.url || `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`${j.title} ${j.company}`)}`;
+  // Only http(s) links are opened, so an unsafe link from a feed can never run.
+  const direct = httpUrl(j.url);
+  const applyUrl = direct || `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`${j.title} ${j.company}`)}`;
   return `<div class="card job-card">
     <div class="job-head">
       <div>
@@ -1718,7 +1723,7 @@ function drawApplications() {
           </div>
           <div class="job-actions">
             <span class="chip ${statusClass(a.status)}">${esc(a.status)}</span>
-            ${a.job_url ? `<a class="btn small ghost" href="${esc(a.job_url)}" target="_blank" rel="noopener">View job</a>` : ""}
+            ${httpUrl(a.job_url) ? `<a class="btn small ghost" href="${esc(httpUrl(a.job_url))}" target="_blank" rel="noopener">View job</a>` : ""}
             <select class="tracker-status" data-status="${a.id}" aria-label="Status">${APP_STATUSES.map(s => `<option${s === a.status ? " selected" : ""}>${s}</option>`).join("")}</select>
             <button class="btn small ghost" type="button" data-delapp="${a.id}">Remove</button>
           </div>

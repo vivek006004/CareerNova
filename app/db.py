@@ -30,7 +30,7 @@ if psycopg is not None:
 TABLES_WITH_ID = {
     "users", "resumes", "resume_analysis", "interview_results",
     "aptitude_results", "recommendations", "learning_progress", "saved_jobs", "applications",
-    "answer_bank",
+    "answer_bank", "jobs",
 }
 
 # __PK__ and __TS__ differ between SQLite and PostgreSQL.

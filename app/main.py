@@ -518,6 +518,8 @@ def get_profile(user=Depends(current_user), conn=Depends(get_db)):
 
 @app.put("/api/profile")
 def save_profile(payload: ProfileIn, user=Depends(current_user), conn=Depends(get_db)):
+    if any(level not in (0, 1, 2) for level in payload.skills.values()):
+        raise HTTPException(400, "Skill level must be 0, 1 or 2.")
     conn.execute(
         """INSERT INTO student_profile (user_id, education, branch, skills, interests, target_role, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
@@ -607,7 +609,7 @@ def analyse(payload: AnalyseIn, user=Depends(current_user), conn=Depends(get_db)
 @app.post("/api/resume/upload")
 async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)):
     raw = await file.read()
-    if not file.filename.lower().endswith(".pdf"):
+    if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(400, "Please upload a PDF file.")
     try:
         from pypdf import PdfReader
@@ -1061,6 +1063,10 @@ def update_application(app_id: int, payload: ApplicationUpdateIn,
     for key in ("title", "company", "location", "job_url", "notes"):
         if key in changes and changes[key] is not None:
             changes[key] = changes[key].strip()
+    if any(key in changes and changes[key] is None for key in ("title", "company")):
+        raise HTTPException(400, "Job title and company cannot be empty.")
+    if any(not changes[key] for key in ("title", "company") if key in changes):
+        raise HTTPException(400, "Job title and company cannot be empty.")
     if not changes:
         return {"application": _application_public(row)}
     sets = ", ".join(f"{key} = ?" for key in changes)
