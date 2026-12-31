@@ -199,7 +199,9 @@ $("#phoneBtn").addEventListener("click", () => {
   $("#phoneStep2").classList.add("hidden");
   hidePhoneCode();
   $("#phoneSubmit").textContent = "Send code";
-  $("#phoneNote").textContent = "Type your phone number. We will show your 6-digit code on this screen.";
+  $("#phoneNote").textContent = socialProviders.sms
+    ? "Type your phone number. We will send you a 6-digit code by SMS."
+    : "Type your phone number. We will show your 6-digit code on this screen.";
   hideAuthMessages();
 });
 
@@ -216,6 +218,7 @@ $("#phoneForm").addEventListener("submit", async e => {
       $("#phoneStep2").classList.remove("hidden");
       $("#phoneSubmit").textContent = "Verify and log in";
       if (data.dev_code) {
+        // Local mode only (Twilio is not set up).
         showPhoneCode(data.dev_code);
         $("#phoneNote").textContent = "SMS is off, so your code is shown here. It works for 10 minutes.";
         hideAuthMessages();

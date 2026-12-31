@@ -207,8 +207,10 @@ to move to the login card.
 
 The login card has three more ways to log in, plus email:
 
-- **Phone number**: works now. With Twilio keys the 6-digit code goes by SMS.
-  Without keys (or when the SMS fails), a green box on the login page shows the
+- **Phone number**: works now. With Twilio keys the 6-digit code goes by SMS
+  only. The code is never shown on the page and never written to the log.
+  If the SMS fails, the page shows the reason and asks you to try again.
+  Without Twilio keys (local mode), a green box on the login page shows the
   6-digit code, and the code also goes to `data/server.log`. The code works for
   10 minutes and allows 5 tries. A 10-digit number is taken as an Indian
   number (+91).
@@ -279,7 +281,9 @@ Without the tunnel, Google login works only on this computer
 3. Fill in `.env`: `CN_TWILIO_ACCOUNT_SID`, `CN_TWILIO_FROM`, and one login:
    either `CN_TWILIO_AUTH_TOKEN`, or `CN_TWILIO_API_KEY_SID` (starts with `SK`)
    and `CN_TWILIO_API_KEY_SECRET`.
-4. Restart the server. Without these keys, the code shows on the login page.
+4. Restart the server. Without these keys (local mode), the code shows on the
+   login page. With these keys, the code goes by SMS only and never shows on
+   the page, even if the SMS fails.
 
 If Twilio is set up but the SMS does not arrive, the login page shows the
 reason Twilio gave, for example an unverified trial number. In a trial

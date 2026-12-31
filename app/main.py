@@ -479,12 +479,19 @@ def phone_start(payload: PhoneStartIn, conn=Depends(get_db)):
     if delivery == "sms":
         message = f"We sent a 6-digit code to {phone}. It works for {PHONE_CODE_MINUTES} minutes."
         return {"ok": True, "delivery": delivery, "message": message, "phone": phone}
-    # No SMS went out. Show the code on the page so the login still works here.
-    reason = "Could not send the SMS." if error else "SMS is off on this computer."
-    if error:
-        print(f"[CareerNova] SMS error for {phone}: {error}")
-    message = f"{reason} Your code is shown on this page. It works for {PHONE_CODE_MINUTES} minutes."
-    return {"ok": True, "delivery": delivery, "message": message, "phone": phone, "dev_code": code}
+    if delivery == "console":
+        # Local mode: Twilio is not set up. Show the code on the page so login
+        # still works on this computer. This never runs when Twilio is set up.
+        message = (
+            f"SMS is off on this computer. Your code is shown on this page. "
+            f"It works for {PHONE_CODE_MINUTES} minutes."
+        )
+        return {"ok": True, "delivery": delivery, "message": message, "phone": phone, "dev_code": code}
+    # Twilio is set up and the SMS did not go out. Do not show or print the code.
+    conn.execute("DELETE FROM phone_codes WHERE phone = ?", (phone,))
+    conn.commit()
+    print(f"[CareerNova] SMS not sent to {phone}: {error}")
+    raise HTTPException(503, error or "Could not send the SMS. Please try again later.")
 
 
 @app.post("/api/auth/phone/verify")

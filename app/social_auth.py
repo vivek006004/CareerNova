@@ -188,7 +188,10 @@ def normalize_phone(raw):
 def send_sms_code(phone, code, minutes):
     """Send the login code by SMS, or print it in the server window.
 
-    Return (delivery, error). delivery is "sms" or "console".
+    Return (delivery, error). delivery is "sms" when the SMS went out,
+    "console" when Twilio is not set up (local mode, the code prints in the
+    server window), or "failed" when Twilio is set up but the SMS did not go
+    out. In "failed" mode the code is never shown or printed.
     """
     text = f"Your CareerNova AI login code is {code}. It works for {minutes} minutes."
     if not twilio_configured():
@@ -197,15 +200,13 @@ def send_sms_code(phone, code, minutes):
 
     creds = twilio_credentials()
     if creds is None:
-        _print_code(phone, code, minutes)
-        return "console", "SMS is not set up on this computer."
+        return "failed", "SMS is not set up on this computer."
     sid, sender, username, password = creds
     if not sid.startswith("AC"):
         # An API key SID (SK...) is not the account SID. Without the account
         # SID Twilio has no URL to send the message.
         print(f"[CareerNova] CN_TWILIO_ACCOUNT_SID starts with {sid[:2]!r}, not 'AC'.")
-        _print_code(phone, code, minutes)
-        return "console", "Could not send the SMS. CN_TWILIO_ACCOUNT_SID must be the Account SID that starts with AC."
+        return "failed", "Could not send the SMS. CN_TWILIO_ACCOUNT_SID must be the Account SID that starts with AC."
     url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
     data = urllib.parse.urlencode({"To": phone, "From": sender, "Body": text}).encode()
     req = urllib.request.Request(url, data=data, method="POST")
@@ -221,14 +222,12 @@ def send_sms_code(phone, code, minutes):
         except Exception:
             pass
         print(f"[CareerNova] Could not send the SMS to {phone}: {exc} {reason}")
-        _print_code(phone, code, minutes)
         if reason:
-            return "console", f"Could not send the SMS. Twilio said: {reason}."
-        return "console", "Could not send the SMS. Check the Twilio keys in .env."
+            return "failed", f"Could not send the SMS. Twilio said: {reason}."
+        return "failed", "Could not send the SMS. Check the Twilio keys in .env."
     except Exception as exc:  # SMS can fail for many reasons; keep the app running
         print(f"[CareerNova] Could not send the SMS to {phone}: {exc}")
-        _print_code(phone, code, minutes)
-        return "console", "Could not send the SMS. Check the Twilio keys in .env."
+        return "failed", "Could not send the SMS. Check the Twilio keys in .env."
     print(f"[CareerNova] Login code sent by SMS to {phone}.")
     return "sms", None
 
