@@ -135,16 +135,26 @@ Other settings:
 
 ## Live jobs
 
-The Job recommendations page gets real jobs from two free job sites:
-[Remotive](https://remotive.com/api/remote-jobs) (remote jobs) and
-[Arbeitnow](https://www.arbeitnow.com/api/job-board-api). No API key is
-needed. The server downloads them at startup and again every 6 hours. Each
-job keeps the skills it asks for, so the match score works on live jobs too.
+The Job recommendations page gets real jobs from these free job sites. No API
+key is needed:
+
+- [Remotive](https://remotive.com/api/remote-jobs) (remote jobs)
+- [Arbeitnow](https://www.arbeitnow.com/api/job-board-api) (mostly Europe)
+- [Jobicy](https://jobicy.com/api) (remote, with India and worldwide feeds)
+- [Remote OK](https://remoteok.com/api) (remote jobs)
+- [We Work Remotely](https://weworkremotely.com) (remote RSS feeds)
+
+The server downloads jobs at startup and again every 6 hours. Each job keeps
+the skills it asks for, so the match score works on live jobs too.
 
 Students can press **Refresh jobs** on the page to download new jobs at once.
 The page shows the last update time and a **View job** button that opens the
 full post on the job site. Saved jobs stay in the list even if the job site
 removes the post.
+
+The **Region** filter on the jobs page starts at **India & remote open to
+India**. Pick **All regions** to see every job. Sample jobs have no direct
+link, so their **Apply now** button opens a LinkedIn search for the same role.
 
 ## Forgot password
 

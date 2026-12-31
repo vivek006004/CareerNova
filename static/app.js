@@ -1637,16 +1637,28 @@ function jobCard(j, opts = {}) {
   </div>`;
 }
 
+const INDIA_PLACES = ["india", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "delhi", "noida", "gurugram", "gurgaon", "chennai", "kolkata", "ahmedabad", "jaipur", "anywhere", "worldwide", "global", "apac", "asia"];
+const NOT_INDIA = /\busa?\b|\bu\.?s\.?\b|united states|canada|europe|emea|united kingdom|\buk\b|germany|france|australia|brazil|poland|netherlands|latin america/;
+
+function indiaFriendly(j) {
+  // True for jobs in India and remote jobs open to India (not remote jobs tied to one country).
+  const loc = (j.location || "").toLowerCase();
+  if (INDIA_PLACES.some(w => loc.includes(w))) return true;
+  return j.work_mode === "Remote" && !NOT_INDIA.test(loc);
+}
+
 function jobFiltered(list, opts) {
   const q = ($("#jobQ")?.value || "").trim().toLowerCase();
   const loc = $("#jobLoc")?.value || "";
   const mode = $("#jobMode")?.value || "";
   const type = $("#jobType")?.value || "";
+  const region = $("#jobRegion")?.value || "india";
   const sort = $("#jobSort")?.value || "match";
   const out = list.filter(j => {
     const hay = [j.title, j.company, j.location, j.description, ...(j.skills || []),
       ...(j.matched_skills || []), ...(j.missing_skills || [])].join(" ").toLowerCase();
     if (q && !q.split(/\s+/).every(w => hay.includes(w))) return false;
+    if (region === "india" && !indiaFriendly(j)) return false;
     if (loc) {
       const inLoc = (j.location || "").toLowerCase().includes(loc.toLowerCase());
       if (!inLoc && !(loc === "Remote" && j.work_mode === "Remote")) return false;
@@ -1837,11 +1849,12 @@ async function renderJobs() {
   const p = state.profile;
   view().innerHTML = `
     <h2>Job recommendations</h2>
-    <p class="section-note">Matches use your profile, skills and target role. Press <b>Apply now</b> on a job to open its job post and add it to your <b>Applications</b> tracker. Change the status there as you move forward. Sample jobs without a direct link open a LinkedIn search for the same role.</p>
+    <p class="section-note">Matches use your profile, skills and target role. Press <b>Apply now</b> on a job to open its job post and add it to your <b>Applications</b> tracker. Change the status there as you move forward. Sample jobs without a direct link open a LinkedIn search for the same role. The <b>Region</b> filter shows India and remote jobs open to India by default.</p>
     <div class="stats" id="jobStats"></div>
     <div class="card stack">
       <div class="row job-filters">
         <label>Search jobs<input id="jobQ" placeholder="Title, company or skill" /></label>
+        <label>Region<select id="jobRegion"><option value="india" selected>India & remote open to India</option><option value="">All regions</option></select></label>
         <label>Location<select id="jobLoc"><option value="">All locations</option></select></label>
         <label>Work mode<select id="jobMode"><option value="">All modes</option><option>Remote</option><option>Hybrid</option><option>On-site</option></select></label>
         <label>Job type<select id="jobType"><option value="">All types</option><option>Full-time</option><option>Internship</option></select></label>
@@ -1876,7 +1889,7 @@ async function renderJobs() {
     }
   });
 
-  ["jobQ", "jobLoc", "jobMode", "jobType", "jobSort"].forEach(id => {
+  ["jobQ", "jobLoc", "jobMode", "jobType", "jobSort", "jobRegion"].forEach(id => {
     $("#" + id).addEventListener(id === "jobQ" ? "input" : "change", drawJobs);
   });
   view().querySelectorAll("[data-jtab]").forEach(btn => btn.addEventListener("click", () => {
