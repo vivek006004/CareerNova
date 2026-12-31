@@ -1613,6 +1613,7 @@ function jobCard(j, opts = {}) {
   const score = opts.showScore && j.score !== undefined;
   const scoreColor = j.score >= 75 ? "good" : j.score >= 50 ? "" : "bad";
   // Live jobs have a direct post link. Sample jobs open a LinkedIn search for the same role.
+  const direct = Boolean(j.url);
   const applyUrl = j.url || `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`${j.title} ${j.company}`)}`;
   return `<div class="card job-card">
     <div class="job-head">
@@ -1622,8 +1623,8 @@ function jobCard(j, opts = {}) {
       </div>
       <div class="job-actions">
         ${score ? `<div class="job-score"><b>${j.score}%</b><span class="chip ${scoreColor}">${esc(j.level || "")}</span></div>` : ""}
-        <a class="btn small primary" href="${esc(applyUrl)}" target="_blank" rel="noopener" data-apply="${id}" title="${j.url ? "Open the job post and add it to your tracker" : "No direct link for this sample job. Opens a LinkedIn search for this role."}">${opts.applied ? "Applied ✓" : "Apply now"}</a>
-        <a class="btn small ghost" href="${esc(applyUrl)}" target="_blank" rel="noopener">${j.url ? "View job" : "Find job post"}</a>
+        <a class="btn small primary" href="${esc(applyUrl)}" target="_blank" rel="noopener" data-apply="${id}">${opts.applied ? "Applied ✓" : "Apply now"}</a>
+        <a class="btn small ghost" href="${esc(applyUrl)}" target="_blank" rel="noopener">${direct ? "View job" : "Find job post"}</a>
         <button class="btn small ${saved ? "" : "ghost"}" type="button" data-save="${id}">${saved ? "Saved" : "Save job"}</button>
       </div>
     </div>
